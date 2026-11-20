@@ -1,0 +1,6 @@
+# API key
+.env
+
+# Codex runtime state (history, sessions, logs). config.toml is kept.
+.codex-home/*
+!.codex-home/config.toml

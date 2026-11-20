@@ -1,0 +1,18 @@
+# Codex configuration: send requests through the U-M GPT Toolkit gateway.
+#
+# The key is NOT in this file. `env_key` names the environment variable Codex reads it from,
+# which is set from `.env`. No `codex login` is needed.
+
+model = "gpt-5.6-luna"
+model_provider = "umich"
+
+[model_providers.umich]
+name = "University of Michigan GPT Toolkit"
+base_url = "https://api.toolkit.umgpt.umich.edu/v1"
+env_key = "UMICH_OPENAI_API_KEY"
+env_key_instructions = "Set UMICH_OPENAI_API_KEY to your U-M GPT Toolkit API key."
+wire_api = "responses"
+requires_openai_auth = false
+
+
+
