@@ -1,0 +1,315 @@
+"""Run with: streamlit run app.py"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import os
+import sqlite3
+from dataclasses import replace
+from pathlib import Path
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+from dotenv import load_dotenv
+
+from bi_analyst.generation import (
+    GenerationError,
+    LLMSettings,
+    generate_demo,
+    generate_with_llm,
+    suggested_questions,
+)
+from bi_analyst.presentation import choose_chart, readable, takeaway
+from bi_analyst.storage import DatasetStore, ImportError as CSVImportError, QueryError
+
+ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
+st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_icon="◈", layout="wide")
+
+
+def clear_analysis() -> None:
+    for key in ("generated_sql", "query_result", "clarification", "analysis_error", "query_signature"):
+        st.session_state.pop(key, None)
+
+
+def set_question(question: str) -> None:
+    st.session_state["question"] = question
+    clear_analysis()
+
+
+def apply_styles() -> None:
+    st.markdown(f"<style>{(ROOT / 'assets' / 'style.css').read_text()}</style>", unsafe_allow_html=True)
+
+
+def heading(eyebrow: str, title: str, description: str, anchor: str) -> None:
+    st.markdown(
+        f'<div class="section-heading" id="{anchor}"><span class="eyebrow">{eyebrow}</span>'
+        f'<h2>{title}</h2><p>{description}</p></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def draw_chart(frame: pd.DataFrame, spec) -> None:
+    plot = frame.copy()
+    plot[spec.category] = plot[spec.category].map(lambda value: "(missing)" if pd.isna(value) else str(value))
+    category, metric = spec.category, spec.metric
+    tooltips = [
+        alt.Tooltip(f"{category}:N", title=readable(category).capitalize()),
+        alt.Tooltip(f"{metric}:Q", title=readable(metric).capitalize(), format=",.2f"),
+    ]
+    base = alt.Chart(plot)
+    if spec.kind == "bar":
+        chart = base.mark_bar(color="#147D70", cornerRadiusEnd=4, size=28).encode(
+            x=alt.X(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s", gridColor="#E9EEF0")),
+            y=alt.Y(f"{category}:N", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelLimit=160)),
+            tooltip=tooltips,
+        ).properties(height=max(230, min(len(plot) * 42, 650)))
+    else:
+        chart = base.mark_line(color="#147D70", strokeWidth=3, point=alt.OverlayMarkDef(filled=True, size=60)).encode(
+            x=alt.X(f"{category}:O", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelAngle=-35, labelOverlap=True)),
+            y=alt.Y(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s", gridColor="#E9EEF0")),
+            tooltip=tooltips,
+        ).properties(height=280)
+    chart = chart.configure_view(strokeWidth=0).configure_axis(
+        labelFontSize=13, titleFontSize=13, labelColor="#53676F", titleColor="#53676F", domain=False, ticks=False,
+    )
+    st.altair_chart(chart, width="stretch", theme=None)
+
+
+apply_styles()
+settings = LLMSettings.from_environment()
+store = DatasetStore(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+try:
+    dataset = store.active()
+except (sqlite3.Error, OSError, ValueError):
+    st.error("The saved dataset could not be opened. Check BI_DATABASE_PATH and the database file permissions.")
+    st.stop()
+
+st.session_state.setdefault("question", "")
+st.session_state.setdefault("upload_epoch", 0)
+st.session_state.setdefault("mode", "Demo mode")
+
+if st.session_state.get("active_dataset_id") != (dataset.dataset_id if dataset else None):
+    clear_analysis()
+    st.session_state["active_dataset_id"] = dataset.dataset_id if dataset else None
+
+with st.sidebar:
+    st.markdown(
+        '<div class="brand"><span class="brand-symbol"><i></i><i></i><i></i></span>'
+        '<div>AI BI<span>ANALYST</span></div></div>', unsafe_allow_html=True,
+    )
+    st.markdown('<div class="sidebar-label">YOUR WORKSPACE</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<a class="nav-item active" href="#workspace" target="_self">◈ &nbsp; Analysis workspace</a>'
+        '<a class="nav-item" href="#dataset" target="_self">▤ &nbsp; Dataset</a>'
+        '<a class="nav-item" href="#analysis" target="_self">⌘ &nbsp; Ask a question</a>',
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div class="sidebar-label mode-label">QUERY GENERATION</div>', unsafe_allow_html=True)
+    mode = st.radio("Generation mode", ["Demo mode", "Connected AI"], key="mode", label_visibility="collapsed", on_change=clear_analysis)
+    if mode == "Demo mode":
+        st.caption("Rules-based examples. No API calls. Try totals, averages, rankings, and monthly trends.")
+        model = settings.model
+    else:
+        model = st.text_input("Model", value=settings.model, key="model", on_change=clear_analysis)
+        st.caption("Only your question and column schema go to the AI provider. Data rows stay local.")
+        if not settings.api_key:
+            st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
+        else:
+            st.caption("API key found in your environment.")
+    st.markdown('<div class="sidebar-label mode-label">ACTIVE DATASET</div>', unsafe_allow_html=True)
+    if dataset:
+        st.markdown(f'<div class="sidebar-file">▤ &nbsp; {html.escape(dataset.filename)}</div>', unsafe_allow_html=True)
+        st.caption(f"{dataset.row_count:,} rows · {len(dataset.columns)} fields\n\nSaved locally in SQLite")
+    else:
+        st.caption("No dataset yet. Upload a CSV or load the sample to get started.")
+    st.markdown(
+        '<div class="sidebar-note"><span>BUILT FOR A CLEARER PICTURE</span>'
+        '<p>A question. A query.<br>An answer you can inspect.</p></div>', unsafe_allow_html=True,
+    )
+
+st.markdown(
+    '<div class="workspace-topline" id="workspace"><span>WORKSPACE <b>/</b> ANALYSIS</span>'
+    '<span class="local-badge">LOCAL PROTOTYPE</span></div>'
+    '<div class="hero"><h1>Your data.<br><span class="hero-accent">Clear answers.</span></h1>'
+    '<p>Turn your spreadsheet into a conversation.<br>Ask in plain English. See the SQL. Trust the numbers.</p></div>',
+    unsafe_allow_html=True,
+)
+
+heading("YOUR DATA", "Dataset", "Start with a CSV. Every answer begins with the data you choose.", "dataset")
+with st.container(border=True, key="dataset_panel"):
+    upload_column, sample_column = st.columns([1.6, 1], gap="large")
+    with upload_column:
+        uploaded = st.file_uploader(
+            "Upload or replace your CSV", type=["csv"], key=f"csv_upload_{st.session_state.upload_epoch}",
+            help="UTF-8 CSV with a header. Up to 10 MB, 100,000 rows, and 100 columns. A failed upload keeps your active data.",
+        )
+        if uploaded is not None:
+            content = uploaded.getvalue()
+            fingerprint = hashlib.sha256(uploaded.name.encode() + content).hexdigest()
+            if fingerprint != st.session_state.get("upload_fingerprint"):
+                st.session_state["upload_fingerprint"] = fingerprint
+                try:
+                    store.import_csv(content, uploaded.name)
+                except (CSVImportError, OSError) as exc:
+                    st.session_state["upload_error"] = str(exc) if isinstance(exc, CSVImportError) else "The file could not be saved. Check your data directory permissions."
+                else:
+                    st.session_state.pop("upload_error", None)
+                    clear_analysis()
+                    st.session_state["upload_notice"] = "Dataset saved. You’re ready to ask a question."
+                    st.rerun()
+        if st.session_state.get("upload_error"):
+            st.error(st.session_state["upload_error"])
+            if dataset:
+                st.caption(f"Your previous dataset, {dataset.filename}, is still active.")
+    with sample_column:
+        st.markdown(
+            '<div class="sample-callout"><span class="eyebrow">A QUICK TEST DRIVE</span>'
+            '<h3>Meet your next insight.</h3><p>Explore six months of sample retail sales, '
+            'from category leaders to monthly trends.</p></div>', unsafe_allow_html=True,
+        )
+        if st.button("Load sample sales", key="load_sample", width="stretch"):
+            try:
+                store.import_csv((ROOT / "sample_data" / "retail_sales.csv").read_bytes(), "retail_sales.csv")
+            except (CSVImportError, OSError) as exc:
+                st.error(f"The sample could not be loaded: {exc}")
+            else:
+                st.session_state.pop("upload_error", None)
+                st.session_state.pop("upload_fingerprint", None)
+                st.session_state["upload_epoch"] += 1
+                clear_analysis()
+                st.session_state["upload_notice"] = "Sample sales loaded. Try a suggested question below."
+                st.rerun()
+        st.caption("24 rows · 6 fields · January–June 2026")
+
+    if st.session_state.get("upload_notice"):
+        st.success(st.session_state.pop("upload_notice"))
+    if dataset:
+        st.markdown(f'<div class="dataset-filename">{html.escape(dataset.filename)} <span>ACTIVE DATASET</span></div>', unsafe_allow_html=True)
+        stats = st.columns(3)
+        with stats[0]:
+            st.metric("Rows", f"{dataset.row_count:,}")
+        with stats[1]:
+            st.metric("Fields", len(dataset.columns))
+        with stats[2]:
+            st.metric("Numeric fields", sum(c.numeric for c in dataset.columns))
+        preview_tab, fields_tab = st.tabs(["Data preview", "Available fields"])
+        with preview_tab:
+            try:
+                st.dataframe(store.preview(dataset), hide_index=True, width="stretch")
+            except QueryError as exc:
+                st.warning(str(exc))
+            st.caption(f"First {min(dataset.row_count, 8)} of {dataset.row_count:,} rows · Saved between app restarts")
+        with fields_tab:
+            st.dataframe(pd.DataFrame([
+                {"Original header": c.original_name, "SQL field": c.name, "Type": c.kind, "Missing values": c.null_count}
+                for c in dataset.columns
+            ]), hide_index=True, width="stretch")
+            st.caption('Queries use the table "dataset" and the SQL field names above. Dates are stored as ISO text.')
+    else:
+        st.markdown(
+            '<div class="empty-dataset"><span>▤</span><div><strong>A little data goes a long way.</strong>'
+            '<p>Your preview and available fields will appear here.</p></div></div>', unsafe_allow_html=True,
+        )
+
+heading("ASK & EXPLORE", "Analysis", "A plain-English question, with the query behind every answer.", "analysis")
+with st.container(border=True, key="analysis_panel"):
+    if dataset:
+        suggestions = suggested_questions(dataset)
+        st.markdown('<div class="suggestion-label">NEED A STARTING POINT?</div>', unsafe_allow_html=True)
+        with st.container(key="question_suggestions"):
+            suggestion_columns = st.columns(len(suggestions))
+            for index, (column, question) in enumerate(zip(suggestion_columns, suggestions)):
+                with column:
+                    st.button(question, key=f"suggestion_{index}", on_click=set_question, args=(question,), width="stretch")
+
+    question = st.text_area(
+        "What would you like to know?", key="question", height=100,
+        placeholder="Which five product categories generated the most revenue?",
+        disabled=dataset is None, on_change=clear_analysis, max_chars=2000,
+    )
+    generate_column, help_column = st.columns([1, 3])
+    with generate_column:
+        generate = st.button("Generate SQL", key="generate", type="primary", width="stretch", disabled=not dataset or (mode == "Connected AI" and not settings.api_key))
+    with help_column:
+        st.markdown('<div class="generation-hint">Review first. Run when you’re ready.</div>', unsafe_allow_html=True)
+
+    signature = (dataset.dataset_id if dataset else None, question, mode, model)
+    if st.session_state.get("query_signature") and st.session_state.query_signature != signature:
+        clear_analysis()
+
+    if generate:
+        clear_analysis()
+        try:
+            with st.spinner("Preparing your SQL preview…"):
+                generated = generate_demo(question, dataset) if mode == "Demo mode" else generate_with_llm(question, dataset, replace(settings, model=model))
+                if generated.sql:
+                    store.validate_query(generated.sql, dataset.dataset_id)
+                    st.session_state["generated_sql"] = generated.sql
+                    st.session_state["query_signature"] = signature
+                else:
+                    st.session_state["clarification"] = generated.clarification
+        except (GenerationError, QueryError) as exc:
+            st.session_state["analysis_error"] = str(exc)
+
+    if st.session_state.get("clarification"):
+        st.info(st.session_state.clarification, icon="💬")
+    if st.session_state.get("analysis_error"):
+        st.error(st.session_state.analysis_error)
+
+    sql = st.session_state.get("generated_sql")
+    if sql:
+        st.markdown('<div class="sql-heading"><h3>SQL preview</h3><span>READY FOR REVIEW</span></div>', unsafe_allow_html=True)
+        st.code(sql, language="sql")
+        st.caption("Generated with demo rules" if mode == "Demo mode" else f"Generated with {model} · Schema and question only")
+    else:
+        st.markdown(
+            '<div class="sql-placeholder"><span>SQL PREVIEW</span>'
+            '<p>Your query will appear here before anything runs.</p></div>', unsafe_allow_html=True,
+        )
+    run_column, limit_column = st.columns([1, 3])
+    with run_column:
+        run = st.button("Run Query", key="run_query", type="primary" if sql else "secondary", disabled=not sql, width="stretch")
+    with limit_column:
+        st.markdown('<div class="generation-hint">Read-only access · Up to 500 rows · 3-second runtime limit</div>', unsafe_allow_html=True)
+    if run and sql and dataset:
+        st.session_state.pop("query_result", None)
+        st.session_state.pop("analysis_error", None)
+        try:
+            with st.spinner("Running your query locally…"):
+                st.session_state["query_result"] = store.run_query(sql, dataset.dataset_id)
+        except QueryError as exc:
+            st.session_state["analysis_error"] = str(exc)
+            st.error(str(exc))
+
+result = st.session_state.get("query_result")
+if result is not None:
+    heading("THE FINDING", "Results", "One result, from query to chart to takeaway.", "results")
+    with st.container(border=True, key="results_panel"):
+        chart = choose_chart(result.frame)
+        st.markdown(
+            f'<div class="takeaway"><span class="eyebrow">KEY TAKEAWAY</span>'
+            f'<p>{html.escape(takeaway(result, chart))}</p></div>', unsafe_allow_html=True,
+        )
+        if result.truncated:
+            st.warning(f"Showing the first {result.row_limit} rows. The chart and takeaway describe only these displayed rows. Add a filter or a LIMIT to narrow your question.")
+        st.caption(f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · {result.elapsed_ms:,.1f} ms · Executed locally in SQLite")
+        if result.frame.empty:
+            st.info("No matching rows. Change your question or filters and generate a new query.")
+        elif chart:
+            chart_column, table_column = st.columns([1.4, 1], gap="large")
+            with chart_column:
+                st.markdown(f"**{readable(chart.metric).capitalize()} by {readable(chart.category)}**")
+                draw_chart(result.frame, chart)
+            with table_column:
+                st.markdown("**Query results**")
+                st.dataframe(result.frame, hide_index=True, width="stretch")
+        else:
+            st.dataframe(result.frame, hide_index=True, width="stretch")
+
+st.markdown(
+    '<div class="workspace-footer"><span>AI BI ANALYST</span>'
+    '<span>From spreadsheet to insight, with the SQL in sight.</span></div>', unsafe_allow_html=True,
+)
