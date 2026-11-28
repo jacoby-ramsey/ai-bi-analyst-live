@@ -21,7 +21,7 @@ from bi_analyst.generation import (
     generate_with_llm,
     suggested_questions,
 )
-from bi_analyst.presentation import choose_chart, readable, takeaway
+from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
 from bi_analyst.storage import DatasetStore, ImportError as CSVImportError, QueryError
 
 ROOT = Path(__file__).resolve().parent
@@ -76,6 +76,16 @@ def draw_chart(frame: pd.DataFrame, spec) -> None:
         labelFontSize=13, titleFontSize=13, labelColor="#53676F", titleColor="#53676F", domain=False, ticks=False,
     )
     st.altair_chart(chart, width="stretch", theme=None)
+
+
+def draw_kpis(kpis) -> None:
+    for start in range(0, len(kpis), 4):
+        row = kpis[start:start + 4]
+        columns = st.columns(len(row))
+        for column, kpi in zip(columns, row):
+            with column:
+                with st.container(border=True):
+                    st.metric(kpi.label, kpi.value, delta=kpi.delta, help=kpi.help_text)
 
 
 apply_styles()
@@ -286,15 +296,19 @@ with st.container(border=True, key="analysis_panel"):
 
 result = st.session_state.get("query_result")
 if result is not None:
-    heading("THE FINDING", "Results", "One result, from query to chart to takeaway.", "results")
+    heading("THE FINDING", "Results", "One result, from KPI cards to chart to takeaway.", "results")
     with st.container(border=True, key="results_panel"):
         chart = choose_chart(result.frame)
+        kpis = build_kpis(result, chart)
+        if kpis:
+            st.markdown('<div class="kpi-heading">AT A GLANCE</div>', unsafe_allow_html=True)
+            draw_kpis(kpis)
         st.markdown(
             f'<div class="takeaway"><span class="eyebrow">KEY TAKEAWAY</span>'
             f'<p>{html.escape(takeaway(result, chart))}</p></div>', unsafe_allow_html=True,
         )
         if result.truncated:
-            st.warning(f"Showing the first {result.row_limit} rows. The chart and takeaway describe only these displayed rows. Add a filter or a LIMIT to narrow your question.")
+            st.warning(f"Showing the first {result.row_limit} rows. KPI cards, the chart, and takeaway describe only these displayed rows. Add a filter or a LIMIT to narrow your question.")
         st.caption(f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · {result.elapsed_ms:,.1f} ms · Executed locally in SQLite")
         if result.frame.empty:
             st.info("No matching rows. Change your question or filters and generate a new query.")
