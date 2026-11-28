@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from bi_analyst.generation import GenerationError, LLMSettings, generate_demo, generate_with_llm, parse_generation
-from bi_analyst.presentation import choose_chart, takeaway
+from bi_analyst.presentation import build_kpis, choose_chart, takeaway
 from bi_analyst.storage import QueryResult
 
 
@@ -28,6 +28,10 @@ def test_spec_category_ranking_matches_known_totals(store, retail):
     ]
     assert choose_chart(result.frame).kind == "bar"
     assert "Electronics" in takeaway(result) and "109,200" in takeaway(result)
+    kpis = {kpi.label: kpi.value for kpi in build_kpis(result)}
+    assert kpis["Top category"] == "Electronics"
+    assert kpis["Top revenue"] == "109,200"
+    assert kpis["Displayed total revenue"] == "270,200"
 
 
 def test_spec_monthly_trend_matches_known_totals(store, retail):
@@ -36,6 +40,12 @@ def test_spec_monthly_trend_matches_known_totals(store, retail):
     assert result.frame["total_revenue"].tolist() == [32600, 38100, 43300, 44500, 52300, 59400]
     assert choose_chart(result.frame).kind == "line"
     assert "82.2%" in takeaway(result) and "59,400" in takeaway(result)
+    kpis = {kpi.label: kpi for kpi in build_kpis(result)}
+    assert kpis["Latest month"].value == "59,400"
+    assert kpis["Change vs first period"].value == "+82.2%"
+    assert kpis["Change vs first period"].delta == "+26,800"
+    assert kpis["Peak month"].value == "59,400"
+    assert kpis["Periods"].value == "6"
 
 
 def test_spec_missing_profit_asks_instead_of_running(store, retail):
@@ -120,6 +130,9 @@ def test_table_only_shapes_empty_and_null_aggregates():
         assert choose_chart(frame) is None
     assert "No rows matched" in takeaway(QueryResult(pd.DataFrame(), 1, False, 500))
     assert "missing values" in takeaway(QueryResult(pd.DataFrame({"total": [None]}), 1, False, 500))
+    assert build_kpis(QueryResult(pd.DataFrame(), 1, False, 500)) == ()
+    assert build_kpis(QueryResult(pd.DataFrame({"total": [None]}), 1, False, 500)) == ()
+    assert build_kpis(QueryResult(pd.DataFrame({"x": [1, 2], "y": [3, 4], "z": [5, 6]}), 1, False, 500)) == ()
 
 
 def test_tied_rankings_and_zero_baseline_do_not_make_false_claims():
@@ -128,3 +141,32 @@ def test_tied_rankings_and_zero_baseline_do_not_make_false_claims():
     zero = QueryResult(pd.DataFrame({"month": ["2026-01", "2026-02"], "total": [0, 40]}), 1, False, 500)
     assert "%" not in takeaway(zero)
     assert "increased" in takeaway(zero)
+    zero_kpis = {kpi.label: kpi for kpi in build_kpis(zero)}
+    assert zero_kpis["Change vs first period"].value == "+40"
+    assert zero_kpis["Change vs first period"].delta is None
+
+    tied_kpis = build_kpis(tied)
+    assert tied_kpis[0].value == "A, B (tie)"
+
+
+def test_kpis_avoid_unsafe_or_misleading_group_summaries():
+    average = QueryResult(
+        pd.DataFrame({"category": ["A", "B"], "average_revenue": [10.0, 20.0]}),
+        1,
+        False,
+        500,
+    )
+    assert [kpi.label for kpi in build_kpis(average)] == [
+        "Top category", "Top average revenue", "Groups",
+    ]
+
+    truncated = QueryResult(
+        pd.DataFrame({"category": ["A", "B"], "total_revenue": [10, 20]}),
+        1,
+        True,
+        2,
+    )
+    labels = [kpi.label for kpi in build_kpis(truncated)]
+    assert labels == [
+        "Displayed Top category", "Displayed Top revenue", "Displayed Groups", "Displayed total revenue",
+    ]

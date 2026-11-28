@@ -80,6 +80,7 @@ html { scroll-behavior: smooth; }
 .sql-heading h3 { font-size: 1.05rem; color: var(--ink); margin: 0; padding: .4rem 0; }
 .sql-heading > span { font-size: .65rem; letter-spacing: .08em; color: #147d70; }
 [data-testid="stCode"] pre { background: #f3f7f8; border: 1px solid #e4ecee; border-radius: 8px; }
+.kpi-heading { color: #6b8089; font-size: .7rem; font-weight: 650; letter-spacing: .09em; margin: .1rem 0 .55rem; }
 .takeaway { padding: 1.2rem 1.4rem; background: #edf7f1; border-left: 3px solid #3b9c7a; border-radius: 0 8px 8px 0; margin-bottom: .6rem; }
 .takeaway .eyebrow { color: #45836a; font-size: .67rem; }
 .takeaway p { color: #1d503f; font-size: 1.12rem; font-weight: 500; line-height: 1.7; letter-spacing: -.015em; margin: .35rem 0 .1rem; }
