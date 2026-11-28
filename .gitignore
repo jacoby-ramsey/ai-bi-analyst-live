@@ -4,3 +4,12 @@
 # Codex runtime state (history, sessions, logs). config.toml is kept.
 .codex-home/*
 !.codex-home/config.toml
+
+# App environment, local datasets, and Python tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+.streamlit/secrets.toml
+artifacts/

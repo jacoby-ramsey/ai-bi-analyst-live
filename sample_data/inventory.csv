@@ -1,0 +1,9 @@
+product,warehouse,stock,unit_cost,last_restocked
+Studio monitor,East,32,180.50,2026-06-01
+Studio monitor,West,24,180.50,2026-06-02
+Workstation desk,East,15,220.00,2026-06-03
+Workstation desk,West,18,220.00,2026-06-03
+Notebook set,East,180,8.25,2026-06-05
+Notebook set,West,220,8.25,2026-06-05
+USB-C hub,East,64,18.75,2026-06-06
+USB-C hub,West,48,18.75,2026-06-06
