@@ -21,6 +21,8 @@ from bi_analyst.generation import (
     generate_with_llm,
     suggested_questions,
 )
+from bi_analyst.investigation import InvestigationContext
+from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
 from bi_analyst.storage import DatasetStore, ImportError as CSVImportError, QueryError
 
@@ -30,8 +32,9 @@ st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_i
 
 
 def clear_analysis() -> None:
-    for key in ("generated_sql", "query_result", "clarification", "analysis_error", "query_signature"):
+    for key in ("generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature"):
         st.session_state.pop(key, None)
+    clear_investigation()
 
 
 def set_question(question: str) -> None:
@@ -258,6 +261,7 @@ with st.container(border=True, key="analysis_panel"):
                 if generated.sql:
                     store.validate_query(generated.sql, dataset.dataset_id)
                     st.session_state["generated_sql"] = generated.sql
+                    st.session_state["generated_trend"] = generated.monthly_trend
                     st.session_state["query_signature"] = signature
                 else:
                     st.session_state["clarification"] = generated.clarification
@@ -287,15 +291,22 @@ with st.container(border=True, key="analysis_panel"):
     if run and sql and dataset:
         st.session_state.pop("query_result", None)
         st.session_state.pop("analysis_error", None)
+        clear_investigation()
         try:
             with st.spinner("Running your query locally…"):
-                st.session_state["query_result"] = store.run_query(sql, dataset.dataset_id)
+                result = store.run_query(sql, dataset.dataset_id)
+                st.session_state["query_result"] = result
+                if trend := st.session_state.get("generated_trend"):
+                    context = InvestigationContext.from_result(dataset, trend, result)
+                    if context:
+                        st.session_state["investigation_context"] = context
         except QueryError as exc:
             st.session_state["analysis_error"] = str(exc)
             st.error(str(exc))
 
 result = st.session_state.get("query_result")
 if result is not None:
+    context = st.session_state.get("investigation_context")
     heading("THE FINDING", "Results", "One result, from KPI cards to chart to takeaway.", "results")
     with st.container(border=True, key="results_panel"):
         chart = choose_chart(result.frame)
@@ -317,11 +328,17 @@ if result is not None:
             with chart_column:
                 st.markdown(f"**{readable(chart.metric).capitalize()} by {readable(chart.category)}**")
                 draw_chart(result.frame, chart)
+                if context:
+                    investigation_button()
             with table_column:
                 st.markdown("**Query results**")
                 st.dataframe(result.frame, hide_index=True, width="stretch")
         else:
             st.dataframe(result.frame, hide_index=True, width="stretch")
+            if context:
+                investigation_button()
+        if context:
+            show_investigation(store, dataset, context)
 
 st.markdown(
     '<div class="workspace-footer"><span>AI BI ANALYST</span>'

@@ -1,0 +1,145 @@
+date,sale_id,product,sku,category,region,store,sales_channel,customer_segment,promotion,units,list_price,discount_pct,unit_price,revenue,unit_cost,cost,profit
+2026-01-03,SALE-26-0001,Desk planner,OFF-PLN01,Office Supplies,East,Boston,Retail store,Consumer,Standard pricing,23,18.00,0,18.00,414.00,6.55,150.65,263.35
+2026-01-03,SALE-26-0002,Studio monitor,ELE-MON27,Electronics,West,Sacramento,Online,Consumer,Channel offer,19,320.00,5,304.00,5776.00,196.40,3731.60,2044.40
+2026-01-04,SALE-26-0003,Laptop stand,ACC-STN01,Accessories,Central,Chicago,Online,Consumer,Channel offer,21,49.00,5,46.55,977.55,24.60,516.60,460.95
+2026-01-06,SALE-26-0004,Mechanical keyboard,ELE-KBD75,Electronics,West,Portland,Business sales,Small business,Standard pricing,22,129.00,0,129.00,2838.00,74.65,1642.30,1195.70
+2026-01-06,SALE-26-0005,USB-C hub,ACC-HUB07,Accessories,East,Philadelphia,Online,Consumer,Channel offer,23,65.00,5,61.75,1420.25,34.85,801.55,618.70
+2026-01-08,SALE-26-0006,Studio monitor,ELE-MON27,Electronics,Central,Minneapolis,Business sales,Small business,Standard pricing,17,320.00,0,320.00,5440.00,196.40,3338.80,2101.20
+2026-01-09,SALE-26-0007,Laptop stand,ACC-STN01,Accessories,East,Boston,Business sales,Small business,Standard pricing,19,49.00,0,49.00,931.00,24.60,467.40,463.60
+2026-01-09,SALE-26-0008,Workstation desk,FUR-DSK48,Furniture,West,Sacramento,Business sales,Enterprise,Seasonal sale,12,389.00,10,350.10,4201.20,251.85,3022.20,1179.00
+2026-01-11,SALE-26-0009,Mechanical keyboard,ELE-KBD75,Electronics,Central,Chicago,Business sales,Enterprise,Seasonal sale,20,129.00,10,116.10,2322.00,74.65,1493.00,829.00
+2026-01-12,SALE-26-0010,Ergonomic chair,FUR-CHR01,Furniture,West,Portland,Retail store,Consumer,Standard pricing,16,255.00,0,255.00,4080.00,155.60,2489.60,1590.40
+2026-01-13,SALE-26-0011,Studio monitor,ELE-MON27,Electronics,East,Philadelphia,Business sales,Enterprise,Standard pricing,15,320.00,0,320.00,4800.00,196.40,2946.00,1854.00
+2026-01-14,SALE-26-0012,Workstation desk,FUR-DSK48,Furniture,Central,Minneapolis,Retail store,Consumer,Standard pricing,10,389.00,0,389.00,3890.00,251.85,2518.50,1371.50
+2026-01-15,SALE-26-0013,Notebook set,OFF-NTB03,Office Supplies,West,Sacramento,Online,Consumer,Channel offer,40,24.50,5,23.28,931.20,9.10,364.00,567.20
+2026-01-16,SALE-26-0014,Mechanical keyboard,ELE-KBD75,Electronics,East,Boston,Retail store,Consumer,Standard pricing,18,129.00,0,129.00,2322.00,74.65,1343.70,978.30
+2026-01-17,SALE-26-0015,Ergonomic chair,FUR-CHR01,Furniture,Central,Chicago,Online,Consumer,Channel offer,14,255.00,5,242.25,3391.50,155.60,2178.40,1213.10
+2026-01-18,SALE-26-0016,Desk planner,OFF-PLN01,Office Supplies,West,Portland,Business sales,Small business,Standard pricing,27,18.00,0,18.00,486.00,6.55,176.85,309.15
+2026-01-19,SALE-26-0017,Workstation desk,FUR-DSK48,Furniture,East,Philadelphia,Online,Consumer,Channel offer,8,389.00,5,369.55,2956.40,251.85,2014.80,941.60
+2026-01-20,SALE-26-0018,Notebook set,OFF-NTB03,Office Supplies,Central,Minneapolis,Business sales,Small business,Standard pricing,38,24.50,0,24.50,931.00,9.10,345.80,585.20
+2026-01-21,SALE-26-0019,USB-C hub,ACC-HUB07,Accessories,West,Sacramento,Business sales,Enterprise,Standard pricing,27,65.00,0,65.00,1755.00,34.85,940.95,814.05
+2026-01-22,SALE-26-0020,Ergonomic chair,FUR-CHR01,Furniture,East,Boston,Business sales,Small business,Standard pricing,12,255.00,0,255.00,3060.00,155.60,1867.20,1192.80
+2026-01-23,SALE-26-0021,Desk planner,OFF-PLN01,Office Supplies,Central,Chicago,Business sales,Enterprise,Standard pricing,25,18.00,0,18.00,450.00,6.55,163.75,286.25
+2026-01-24,SALE-26-0022,Laptop stand,ACC-STN01,Accessories,West,Portland,Retail store,Consumer,Standard pricing,23,49.00,0,49.00,1127.00,24.60,565.80,561.20
+2026-01-25,SALE-26-0023,Notebook set,OFF-NTB03,Office Supplies,East,Philadelphia,Business sales,Enterprise,Standard pricing,36,24.50,0,24.50,882.00,9.10,327.60,554.40
+2026-01-26,SALE-26-0024,USB-C hub,ACC-HUB07,Accessories,Central,Minneapolis,Retail store,Consumer,Standard pricing,25,65.00,0,65.00,1625.00,34.85,871.25,753.75
+2026-02-02,SALE-26-0025,USB-C hub,ACC-HUB07,Accessories,Central,Chicago,Online,Consumer,Channel offer,26,65.00,5,61.75,1605.50,34.85,906.10,699.40
+2026-02-04,SALE-26-0026,Desk planner,OFF-PLN01,Office Supplies,East,Philadelphia,Online,Consumer,Channel offer,20,18.00,5,17.10,342.00,6.55,131.00,211.00
+2026-02-04,SALE-26-0027,Studio monitor,ELE-MON27,Electronics,West,Portland,Business sales,Small business,Channel offer,22,320.00,5,304.00,6688.00,196.40,4320.80,2367.20
+2026-02-05,SALE-26-0028,Laptop stand,ACC-STN01,Accessories,Central,Minneapolis,Business sales,Small business,Standard pricing,22,49.00,0,49.00,1078.00,24.60,541.20,536.80
+2026-02-07,SALE-26-0029,Mechanical keyboard,ELE-KBD75,Electronics,West,Sacramento,Business sales,Enterprise,Seasonal sale,24,129.00,10,116.10,2786.40,74.65,1791.60,994.80
+2026-02-07,SALE-26-0030,USB-C hub,ACC-HUB07,Accessories,East,Boston,Business sales,Small business,Standard pricing,24,65.00,0,65.00,1560.00,34.85,836.40,723.60
+2026-02-09,SALE-26-0031,Studio monitor,ELE-MON27,Electronics,Central,Chicago,Business sales,Enterprise,Standard pricing,20,320.00,0,320.00,6400.00,196.40,3928.00,2472.00
+2026-02-10,SALE-26-0032,Laptop stand,ACC-STN01,Accessories,East,Philadelphia,Business sales,Enterprise,Seasonal sale,20,49.00,10,44.10,882.00,24.60,492.00,390.00
+2026-02-10,SALE-26-0033,Workstation desk,FUR-DSK48,Furniture,West,Portland,Retail store,Consumer,Standard pricing,12,389.00,0,389.00,4668.00,251.85,3022.20,1645.80
+2026-02-12,SALE-26-0034,Mechanical keyboard,ELE-KBD75,Electronics,Central,Minneapolis,Retail store,Consumer,Standard pricing,22,129.00,0,129.00,2838.00,74.65,1642.30,1195.70
+2026-02-13,SALE-26-0035,Ergonomic chair,FUR-CHR01,Furniture,West,Sacramento,Online,Consumer,Channel offer,18,255.00,5,242.25,4360.50,155.60,2800.80,1559.70
+2026-02-14,SALE-26-0036,Studio monitor,ELE-MON27,Electronics,East,Boston,Retail store,Consumer,Standard pricing,18,320.00,0,320.00,5760.00,196.40,3535.20,2224.80
+2026-02-15,SALE-26-0037,Workstation desk,FUR-DSK48,Furniture,Central,Chicago,Online,Consumer,Channel offer,10,389.00,5,369.55,3695.50,251.85,2518.50,1177.00
+2026-02-16,SALE-26-0038,Notebook set,OFF-NTB03,Office Supplies,West,Portland,Business sales,Small business,Standard pricing,46,24.50,0,24.50,1127.00,9.10,418.60,708.40
+2026-02-17,SALE-26-0039,Mechanical keyboard,ELE-KBD75,Electronics,East,Philadelphia,Online,Consumer,Channel offer,20,129.00,5,122.55,2451.00,74.65,1493.00,958.00
+2026-02-18,SALE-26-0040,Ergonomic chair,FUR-CHR01,Furniture,Central,Minneapolis,Business sales,Small business,Standard pricing,16,255.00,0,255.00,4080.00,155.60,2489.60,1590.40
+2026-02-19,SALE-26-0041,Desk planner,OFF-PLN01,Office Supplies,West,Sacramento,Business sales,Enterprise,Standard pricing,24,18.00,0,18.00,432.00,6.55,157.20,274.80
+2026-02-20,SALE-26-0042,Workstation desk,FUR-DSK48,Furniture,East,Boston,Business sales,Small business,Standard pricing,8,389.00,0,389.00,3112.00,251.85,2014.80,1097.20
+2026-02-21,SALE-26-0043,Notebook set,OFF-NTB03,Office Supplies,Central,Chicago,Business sales,Enterprise,Standard pricing,44,24.50,0,24.50,1078.00,9.10,400.40,677.60
+2026-02-22,SALE-26-0044,USB-C hub,ACC-HUB07,Accessories,West,Portland,Retail store,Consumer,Standard pricing,28,65.00,0,65.00,1820.00,34.85,975.80,844.20
+2026-02-23,SALE-26-0045,Ergonomic chair,FUR-CHR01,Furniture,East,Philadelphia,Business sales,Enterprise,Standard pricing,14,255.00,0,255.00,3570.00,155.60,2178.40,1391.60
+2026-02-24,SALE-26-0046,Desk planner,OFF-PLN01,Office Supplies,Central,Minneapolis,Retail store,Consumer,Standard pricing,22,18.00,0,18.00,396.00,6.55,144.10,251.90
+2026-02-25,SALE-26-0047,Laptop stand,ACC-STN01,Accessories,West,Sacramento,Online,Consumer,Channel offer,24,49.00,5,46.55,1117.20,24.60,590.40,526.80
+2026-02-26,SALE-26-0048,Notebook set,OFF-NTB03,Office Supplies,East,Boston,Retail store,Consumer,Standard pricing,42,24.50,0,24.50,1029.00,9.10,382.20,646.80
+2026-03-02,SALE-26-0049,Notebook set,OFF-NTB03,Office Supplies,East,Philadelphia,Online,Consumer,Channel offer,40,24.50,5,23.28,931.20,9.10,364.00,567.20
+2026-03-03,SALE-26-0050,USB-C hub,ACC-HUB07,Accessories,Central,Minneapolis,Business sales,Small business,Standard pricing,26,65.00,0,65.00,1690.00,34.85,906.10,783.90
+2026-03-05,SALE-26-0051,Desk planner,OFF-PLN01,Office Supplies,East,Boston,Business sales,Small business,Standard pricing,21,18.00,0,18.00,378.00,6.55,137.55,240.45
+2026-03-05,SALE-26-0052,Studio monitor,ELE-MON27,Electronics,West,Sacramento,Business sales,Enterprise,Channel offer,24,320.00,5,304.00,7296.00,196.40,4713.60,2582.40
+2026-03-06,SALE-26-0053,Laptop stand,ACC-STN01,Accessories,Central,Chicago,Business sales,Enterprise,Seasonal sale,25,49.00,10,44.10,1102.50,24.60,615.00,487.50
+2026-03-08,SALE-26-0054,Mechanical keyboard,ELE-KBD75,Electronics,West,Portland,Retail store,Consumer,Standard pricing,27,129.00,0,129.00,3483.00,74.65,2015.55,1467.45
+2026-03-08,SALE-26-0055,USB-C hub,ACC-HUB07,Accessories,East,Philadelphia,Business sales,Enterprise,Seasonal sale,24,65.00,10,58.50,1404.00,34.85,836.40,567.60
+2026-03-10,SALE-26-0056,Studio monitor,ELE-MON27,Electronics,Central,Minneapolis,Retail store,Consumer,Channel offer,22,320.00,5,304.00,6688.00,196.40,4320.80,2367.20
+2026-03-11,SALE-26-0057,Laptop stand,ACC-STN01,Accessories,East,Boston,Retail store,Consumer,Standard pricing,23,49.00,0,49.00,1127.00,24.60,565.80,561.20
+2026-03-11,SALE-26-0058,Workstation desk,FUR-DSK48,Furniture,West,Sacramento,Online,Consumer,Channel offer,14,389.00,5,369.55,5173.70,251.85,3525.90,1647.80
+2026-03-13,SALE-26-0059,Mechanical keyboard,ELE-KBD75,Electronics,Central,Chicago,Online,Consumer,Channel offer,25,129.00,5,122.55,3063.75,74.65,1866.25,1197.50
+2026-03-14,SALE-26-0060,Ergonomic chair,FUR-CHR01,Furniture,West,Portland,Business sales,Small business,Standard pricing,18,255.00,0,255.00,4590.00,155.60,2800.80,1789.20
+2026-03-15,SALE-26-0061,Studio monitor,ELE-MON27,Electronics,East,Philadelphia,Online,Consumer,Channel offer,20,320.00,5,304.00,6080.00,196.40,3928.00,2152.00
+2026-03-16,SALE-26-0062,Workstation desk,FUR-DSK48,Furniture,Central,Minneapolis,Business sales,Small business,Standard pricing,12,389.00,0,389.00,4668.00,251.85,3022.20,1645.80
+2026-03-17,SALE-26-0063,Notebook set,OFF-NTB03,Office Supplies,West,Sacramento,Business sales,Enterprise,Standard pricing,44,24.50,0,24.50,1078.00,9.10,400.40,677.60
+2026-03-18,SALE-26-0064,Mechanical keyboard,ELE-KBD75,Electronics,East,Boston,Business sales,Small business,Standard pricing,23,129.00,0,129.00,2967.00,74.65,1716.95,1250.05
+2026-03-19,SALE-26-0065,Ergonomic chair,FUR-CHR01,Furniture,Central,Chicago,Business sales,Enterprise,Standard pricing,16,255.00,0,255.00,4080.00,155.60,2489.60,1590.40
+2026-03-20,SALE-26-0066,Desk planner,OFF-PLN01,Office Supplies,West,Portland,Retail store,Consumer,Standard pricing,25,18.00,0,18.00,450.00,6.55,163.75,286.25
+2026-03-21,SALE-26-0067,Workstation desk,FUR-DSK48,Furniture,East,Philadelphia,Business sales,Enterprise,Standard pricing,10,389.00,0,389.00,3890.00,251.85,2518.50,1371.50
+2026-03-22,SALE-26-0068,Notebook set,OFF-NTB03,Office Supplies,Central,Minneapolis,Retail store,Consumer,Standard pricing,42,24.50,0,24.50,1029.00,9.10,382.20,646.80
+2026-03-23,SALE-26-0069,USB-C hub,ACC-HUB07,Accessories,West,Sacramento,Online,Consumer,Channel offer,28,65.00,5,61.75,1729.00,34.85,975.80,753.20
+2026-03-24,SALE-26-0070,Ergonomic chair,FUR-CHR01,Furniture,East,Boston,Retail store,Consumer,Standard pricing,14,255.00,0,255.00,3570.00,155.60,2178.40,1391.60
+2026-03-25,SALE-26-0071,Desk planner,OFF-PLN01,Office Supplies,Central,Chicago,Online,Consumer,Channel offer,23,18.00,5,17.10,393.30,6.55,150.65,242.65
+2026-03-26,SALE-26-0072,Laptop stand,ACC-STN01,Accessories,West,Portland,Business sales,Small business,Standard pricing,27,49.00,0,49.00,1323.00,24.60,664.20,658.80
+2026-04-02,SALE-26-0073,Laptop stand,ACC-STN01,Accessories,West,Sacramento,Business sales,Enterprise,Seasonal sale,25,49.00,10,44.10,1102.50,24.60,615.00,487.50
+2026-04-03,SALE-26-0074,Notebook set,OFF-NTB03,Office Supplies,East,Boston,Business sales,Small business,Standard pricing,43,24.50,0,24.50,1053.50,9.10,391.30,662.20
+2026-04-04,SALE-26-0075,USB-C hub,ACC-HUB07,Accessories,Central,Chicago,Business sales,Enterprise,Seasonal sale,28,65.00,10,58.50,1638.00,34.85,975.80,662.20
+2026-04-06,SALE-26-0076,Desk planner,OFF-PLN01,Office Supplies,East,Philadelphia,Business sales,Enterprise,Seasonal sale,25,18.00,10,16.20,405.00,6.55,163.75,241.25
+2026-04-06,SALE-26-0077,Studio monitor,ELE-MON27,Electronics,West,Portland,Retail store,Consumer,Channel offer,23,320.00,5,304.00,6992.00,196.40,4517.20,2474.80
+2026-04-07,SALE-26-0078,Laptop stand,ACC-STN01,Accessories,Central,Minneapolis,Retail store,Consumer,Standard pricing,23,49.00,0,49.00,1127.00,24.60,565.80,561.20
+2026-04-09,SALE-26-0079,Mechanical keyboard,ELE-KBD75,Electronics,West,Sacramento,Online,Consumer,Channel offer,24,129.00,5,122.55,2941.20,74.65,1791.60,1149.60
+2026-04-09,SALE-26-0080,USB-C hub,ACC-HUB07,Accessories,East,Boston,Retail store,Consumer,Standard pricing,26,65.00,0,65.00,1690.00,34.85,906.10,783.90
+2026-04-11,SALE-26-0081,Studio monitor,ELE-MON27,Electronics,Central,Chicago,Online,Consumer,Standard pricing,21,320.00,0,320.00,6720.00,196.40,4124.40,2595.60
+2026-04-12,SALE-26-0082,Laptop stand,ACC-STN01,Accessories,East,Philadelphia,Online,Consumer,Channel offer,21,49.00,5,46.55,977.55,24.60,516.60,460.95
+2026-04-12,SALE-26-0083,Workstation desk,FUR-DSK48,Furniture,West,Portland,Business sales,Small business,Standard pricing,14,389.00,0,389.00,5446.00,251.85,3525.90,1920.10
+2026-04-14,SALE-26-0084,Mechanical keyboard,ELE-KBD75,Electronics,Central,Minneapolis,Business sales,Small business,Standard pricing,22,129.00,0,129.00,2838.00,74.65,1642.30,1195.70
+2026-04-15,SALE-26-0085,Ergonomic chair,FUR-CHR01,Furniture,West,Sacramento,Business sales,Enterprise,Standard pricing,19,255.00,0,255.00,4845.00,155.60,2956.40,1888.60
+2026-04-16,SALE-26-0086,Studio monitor,ELE-MON27,Electronics,East,Boston,Business sales,Small business,Standard pricing,19,320.00,0,320.00,6080.00,196.40,3731.60,2348.40
+2026-04-17,SALE-26-0087,Workstation desk,FUR-DSK48,Furniture,Central,Chicago,Business sales,Enterprise,Standard pricing,12,389.00,0,389.00,4668.00,251.85,3022.20,1645.80
+2026-04-18,SALE-26-0088,Notebook set,OFF-NTB03,Office Supplies,West,Portland,Retail store,Consumer,Standard pricing,47,24.50,0,24.50,1151.50,9.10,427.70,723.80
+2026-04-19,SALE-26-0089,Mechanical keyboard,ELE-KBD75,Electronics,East,Philadelphia,Business sales,Enterprise,Standard pricing,20,129.00,0,129.00,2580.00,74.65,1493.00,1087.00
+2026-04-20,SALE-26-0090,Ergonomic chair,FUR-CHR01,Furniture,Central,Minneapolis,Retail store,Consumer,Standard pricing,17,255.00,0,255.00,4335.00,155.60,2645.20,1689.80
+2026-04-21,SALE-26-0091,Desk planner,OFF-PLN01,Office Supplies,West,Sacramento,Online,Consumer,Channel offer,29,18.00,5,17.10,495.90,6.55,189.95,305.95
+2026-04-22,SALE-26-0092,Workstation desk,FUR-DSK48,Furniture,East,Boston,Retail store,Consumer,Standard pricing,10,389.00,0,389.00,3890.00,251.85,2518.50,1371.50
+2026-04-23,SALE-26-0093,Notebook set,OFF-NTB03,Office Supplies,Central,Chicago,Online,Consumer,Channel offer,45,24.50,5,23.28,1047.60,9.10,409.50,638.10
+2026-04-24,SALE-26-0094,USB-C hub,ACC-HUB07,Accessories,West,Portland,Business sales,Small business,Standard pricing,30,65.00,0,65.00,1950.00,34.85,1045.50,904.50
+2026-04-25,SALE-26-0095,Ergonomic chair,FUR-CHR01,Furniture,East,Philadelphia,Online,Consumer,Channel offer,15,255.00,5,242.25,3633.75,155.60,2334.00,1299.75
+2026-04-26,SALE-26-0096,Desk planner,OFF-PLN01,Office Supplies,Central,Minneapolis,Business sales,Small business,Standard pricing,27,18.00,0,18.00,486.00,6.55,176.85,309.15
+2026-05-02,SALE-26-0097,Desk planner,OFF-PLN01,Office Supplies,Central,Chicago,Business sales,Enterprise,Seasonal sale,26,18.00,10,16.20,421.20,6.55,170.30,250.90
+2026-05-03,SALE-26-0098,Laptop stand,ACC-STN01,Accessories,West,Portland,Retail store,Consumer,Standard pricing,30,49.00,0,49.00,1470.00,24.60,738.00,732.00
+2026-05-04,SALE-26-0099,Notebook set,OFF-NTB03,Office Supplies,East,Philadelphia,Business sales,Enterprise,Seasonal sale,46,24.50,10,22.05,1014.30,9.10,418.60,595.70
+2026-05-05,SALE-26-0100,USB-C hub,ACC-HUB07,Accessories,Central,Minneapolis,Retail store,Consumer,Standard pricing,29,65.00,0,65.00,1885.00,34.85,1010.65,874.35
+2026-05-07,SALE-26-0101,Desk planner,OFF-PLN01,Office Supplies,East,Boston,Retail store,Consumer,Standard pricing,24,18.00,0,18.00,432.00,6.55,157.20,274.80
+2026-05-07,SALE-26-0102,Studio monitor,ELE-MON27,Electronics,West,Sacramento,Online,Consumer,Channel offer,26,320.00,5,304.00,7904.00,196.40,5106.40,2797.60
+2026-05-08,SALE-26-0103,Laptop stand,ACC-STN01,Accessories,Central,Chicago,Online,Consumer,Channel offer,28,49.00,5,46.55,1303.40,24.60,688.80,614.60
+2026-05-10,SALE-26-0104,Mechanical keyboard,ELE-KBD75,Electronics,West,Portland,Business sales,Small business,Standard pricing,26,129.00,0,129.00,3354.00,74.65,1940.90,1413.10
+2026-05-10,SALE-26-0105,USB-C hub,ACC-HUB07,Accessories,East,Philadelphia,Online,Consumer,Channel offer,27,65.00,5,61.75,1667.25,34.85,940.95,726.30
+2026-05-12,SALE-26-0106,Studio monitor,ELE-MON27,Electronics,Central,Minneapolis,Business sales,Small business,Standard pricing,24,320.00,0,320.00,7680.00,196.40,4713.60,2966.40
+2026-05-13,SALE-26-0107,Laptop stand,ACC-STN01,Accessories,East,Boston,Business sales,Small business,Standard pricing,26,49.00,0,49.00,1274.00,24.60,639.60,634.40
+2026-05-13,SALE-26-0108,Workstation desk,FUR-DSK48,Furniture,West,Sacramento,Business sales,Enterprise,Standard pricing,16,389.00,0,389.00,6224.00,251.85,4029.60,2194.40
+2026-05-15,SALE-26-0109,Mechanical keyboard,ELE-KBD75,Electronics,Central,Chicago,Business sales,Enterprise,Standard pricing,24,129.00,0,129.00,3096.00,74.65,1791.60,1304.40
+2026-05-16,SALE-26-0110,Ergonomic chair,FUR-CHR01,Furniture,West,Portland,Retail store,Consumer,Standard pricing,20,255.00,0,255.00,5100.00,155.60,3112.00,1988.00
+2026-05-17,SALE-26-0111,Studio monitor,ELE-MON27,Electronics,East,Philadelphia,Business sales,Enterprise,Standard pricing,22,320.00,0,320.00,7040.00,196.40,4320.80,2719.20
+2026-05-18,SALE-26-0112,Workstation desk,FUR-DSK48,Furniture,Central,Minneapolis,Retail store,Consumer,Standard pricing,14,389.00,0,389.00,5446.00,251.85,3525.90,1920.10
+2026-05-19,SALE-26-0113,Notebook set,OFF-NTB03,Office Supplies,West,Sacramento,Online,Consumer,Channel offer,50,24.50,5,23.28,1164.00,9.10,455.00,709.00
+2026-05-20,SALE-26-0114,Mechanical keyboard,ELE-KBD75,Electronics,East,Boston,Retail store,Consumer,Standard pricing,22,129.00,0,129.00,2838.00,74.65,1642.30,1195.70
+2026-05-21,SALE-26-0115,Ergonomic chair,FUR-CHR01,Furniture,Central,Chicago,Online,Consumer,Channel offer,18,255.00,5,242.25,4360.50,155.60,2800.80,1559.70
+2026-05-22,SALE-26-0116,Desk planner,OFF-PLN01,Office Supplies,West,Portland,Business sales,Small business,Standard pricing,28,18.00,0,18.00,504.00,6.55,183.40,320.60
+2026-05-23,SALE-26-0117,Workstation desk,FUR-DSK48,Furniture,East,Philadelphia,Online,Consumer,Channel offer,12,389.00,5,369.55,4434.60,251.85,3022.20,1412.40
+2026-05-24,SALE-26-0118,Notebook set,OFF-NTB03,Office Supplies,Central,Minneapolis,Business sales,Small business,Standard pricing,48,24.50,0,24.50,1176.00,9.10,436.80,739.20
+2026-05-25,SALE-26-0119,USB-C hub,ACC-HUB07,Accessories,West,Sacramento,Business sales,Enterprise,Seasonal sale,31,65.00,10,58.50,1813.50,34.85,1080.35,733.15
+2026-05-26,SALE-26-0120,Ergonomic chair,FUR-CHR01,Furniture,East,Boston,Business sales,Small business,Standard pricing,16,255.00,0,255.00,4080.00,155.60,2489.60,1590.40
+2026-06-02,SALE-26-0121,Ergonomic chair,FUR-CHR01,Furniture,East,Philadelphia,Business sales,Enterprise,Seasonal sale,16,255.00,10,229.50,3672.00,155.60,2489.60,1182.40
+2026-06-03,SALE-26-0122,Desk planner,OFF-PLN01,Office Supplies,Central,Minneapolis,Retail store,Consumer,Standard pricing,24,18.00,0,18.00,432.00,6.55,157.20,274.80
+2026-06-04,SALE-26-0123,Laptop stand,ACC-STN01,Accessories,West,Sacramento,Online,Consumer,Channel offer,28,49.00,5,46.55,1303.40,24.60,688.80,614.60
+2026-06-05,SALE-26-0124,Notebook set,OFF-NTB03,Office Supplies,East,Boston,Retail store,Consumer,Standard pricing,45,24.50,0,24.50,1102.50,9.10,409.50,693.00
+2026-06-06,SALE-26-0125,USB-C hub,ACC-HUB07,Accessories,Central,Chicago,Online,Consumer,Channel offer,26,65.00,5,61.75,1605.50,34.85,906.10,699.40
+2026-06-08,SALE-26-0126,Desk planner,OFF-PLN01,Office Supplies,East,Philadelphia,Online,Consumer,Channel offer,22,18.00,5,17.10,376.20,6.55,144.10,232.10
+2026-06-08,SALE-26-0127,Studio monitor,ELE-MON27,Electronics,West,Portland,Business sales,Small business,Channel offer,33,325.00,5,308.75,10188.75,196.40,6481.20,3707.55
+2026-06-09,SALE-26-0128,Laptop stand,ACC-STN01,Accessories,Central,Minneapolis,Business sales,Small business,Standard pricing,26,49.00,0,49.00,1274.00,24.60,639.60,634.40
+2026-06-11,SALE-26-0129,Mechanical keyboard,ELE-KBD75,Electronics,West,Sacramento,Business sales,Enterprise,Standard pricing,25,129.00,0,129.00,3225.00,74.65,1866.25,1358.75
+2026-06-11,SALE-26-0130,USB-C hub,ACC-HUB07,Accessories,East,Boston,Business sales,Small business,Standard pricing,24,65.00,0,65.00,1560.00,34.85,836.40,723.60
+2026-06-13,SALE-26-0131,Studio monitor,ELE-MON27,Electronics,Central,Chicago,Business sales,Enterprise,Standard pricing,55,325.00,0,325.00,17875.00,196.40,10802.00,7073.00
+2026-06-14,SALE-26-0132,Laptop stand,ACC-STN01,Accessories,East,Philadelphia,Business sales,Enterprise,Standard pricing,24,49.00,0,49.00,1176.00,24.60,590.40,585.60
+2026-06-14,SALE-26-0133,Workstation desk,FUR-DSK48,Furniture,West,Portland,Retail store,Consumer,Standard pricing,17,389.00,0,389.00,6613.00,251.85,4281.45,2331.55
+2026-06-16,SALE-26-0134,Mechanical keyboard,ELE-KBD75,Electronics,Central,Minneapolis,Retail store,Consumer,Standard pricing,23,129.00,0,129.00,2967.00,74.65,1716.95,1250.05
+2026-06-17,SALE-26-0135,Ergonomic chair,FUR-CHR01,Furniture,West,Sacramento,Online,Consumer,Channel offer,20,255.00,5,242.25,4845.00,155.60,3112.00,1733.00
+2026-06-18,SALE-26-0136,Studio monitor,ELE-MON27,Electronics,East,Boston,Retail store,Consumer,Standard pricing,29,325.00,0,325.00,9425.00,196.40,5695.60,3729.40
+2026-06-19,SALE-26-0137,Workstation desk,FUR-DSK48,Furniture,Central,Chicago,Online,Consumer,Channel offer,15,389.00,5,369.55,5543.25,251.85,3777.75,1765.50
+2026-06-20,SALE-26-0138,Notebook set,OFF-NTB03,Office Supplies,West,Portland,Business sales,Small business,Standard pricing,49,24.50,0,24.50,1200.50,9.10,445.90,754.60
+2026-06-21,SALE-26-0139,Mechanical keyboard,ELE-KBD75,Electronics,East,Philadelphia,Online,Consumer,Channel offer,21,129.00,5,122.55,2573.55,74.65,1567.65,1005.90
+2026-06-22,SALE-26-0140,Ergonomic chair,FUR-CHR01,Furniture,Central,Minneapolis,Business sales,Small business,Standard pricing,18,255.00,0,255.00,4590.00,155.60,2800.80,1789.20
+2026-06-23,SALE-26-0141,Desk planner,OFF-PLN01,Office Supplies,West,Sacramento,Business sales,Enterprise,Seasonal sale,26,18.00,10,16.20,421.20,6.55,170.30,250.90
+2026-06-24,SALE-26-0142,Workstation desk,FUR-DSK48,Furniture,East,Boston,Business sales,Small business,Standard pricing,13,389.00,0,389.00,5057.00,251.85,3274.05,1782.95
+2026-06-25,SALE-26-0143,Notebook set,OFF-NTB03,Office Supplies,Central,Chicago,Business sales,Enterprise,Seasonal sale,47,24.50,10,22.05,1036.35,9.10,427.70,608.65
+2026-06-26,SALE-26-0144,USB-C hub,ACC-HUB07,Accessories,West,Portland,Retail store,Consumer,Standard pricing,28,65.00,0,65.00,1820.00,34.85,975.80,844.20

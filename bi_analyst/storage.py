@@ -245,12 +245,13 @@ class DatasetStore:
         sql: str,
         dataset_id: str,
         *,
+        parameters: tuple = (),
         row_limit: int = RESULT_ROW_LIMIT,
         timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
     ) -> QueryResult:
         if not 1 <= row_limit <= RESULT_ROW_LIMIT:
             raise QueryError(f"The display limit must be between 1 and {RESULT_ROW_LIMIT} rows.")
-        return self._query(sql, dataset_id, row_limit=row_limit, timeout_seconds=timeout_seconds)
+        return self._query(sql, dataset_id, parameters=parameters, row_limit=row_limit, timeout_seconds=timeout_seconds)
 
     def _query(
         self,
@@ -258,6 +259,7 @@ class DatasetStore:
         dataset_id: str,
         *,
         explain: bool = False,
+        parameters: tuple = (),
         row_limit: int = RESULT_ROW_LIMIT,
         timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
     ) -> QueryResult:
@@ -283,7 +285,7 @@ class DatasetStore:
             connection.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 20)
             connection.set_authorizer(_authorize)
             connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-            cursor = connection.execute(("EXPLAIN QUERY PLAN " if explain else "") + sql)
+            cursor = connection.execute(("EXPLAIN QUERY PLAN " if explain else "") + sql, parameters)
             records = cursor.fetchmany(row_limit + 1)
             fields = [item[0] for item in cursor.description]
             if len(fields) != len(set(fields)):
