@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
-from .storage import Column, Dataset, quote_identifier
+from .investigation import MonthlyTrend, TrendFilter, metric_role
+from .storage import Column, Dataset, QueryError, quote_identifier
 
 
 class GenerationError(ValueError):
@@ -20,6 +22,7 @@ class GenerationError(ValueError):
 class Generation:
     sql: str | None = None
     clarification: str | None = None
+    monthly_trend: MonthlyTrend | None = None
 
 
 @dataclass(frozen=True)
@@ -43,8 +46,19 @@ class LLMSettings:
 
 
 SYSTEM_PROMPT = """You translate business questions into read-only SQLite analysis.
-Return exactly one JSON object, with either {"sql": "SELECT ..."} or
-{"clarification": "a short, specific question or explanation"}. No markdown.
+Return exactly one JSON object, with one of these keys: sql, monthly_trend,
+or clarification. No markdown.
+
+For a chronological monthly sum of a single numeric revenue or units field,
+use monthly_trend when the question fits this form exactly. Example:
+{"monthly_trend":{"date_column":"date","metric":"revenue",
+"filters":[{"column":"region","operator":"=","value":"West"}]}}.
+Use the actual SQL field names and an empty filters list for an unfiltered sum.
+Filters are joined with AND. Supported operators are =, !=, <, >, <=, >=, and
+year (an ISO date field and a four-digit year as text). Values are text, numbers,
+or null (for equality or inequality). The app builds the SQL for this plan.
+Use {"sql": "SELECT ..."} for other calculations or more complex monthly queries.
+Use {"clarification": "a short, specific question or explanation"} if needed.
 
 The sole accessible table is dataset. Use only the supplied SQL column names,
 double-quote identifiers, and return one SELECT or WITH...SELECT statement.
@@ -103,10 +117,10 @@ def generate_with_llm(question: str, dataset: Dataset, settings: LLMSettings) ->
             message = f"The AI service returned HTTP {exc.status_code}. Try again or select Demo mode."
         # Never display the raw provider error: it can contain request information.
         raise GenerationError(message) from exc
-    return parse_generation(content)
+    return parse_generation(content, dataset)
 
 
-def parse_generation(content: str | None) -> Generation:
+def parse_generation(content: str | None, dataset: Dataset | None = None) -> Generation:
     if not content or len(content) > 25_000:
         raise GenerationError("The AI did not return a usable answer. Try a more specific question.")
     content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
@@ -117,11 +131,30 @@ def parse_generation(content: str | None) -> Generation:
     if not isinstance(value, dict):
         raise GenerationError("The AI response has an unexpected format. Generate the SQL again.")
     sql, clarification = value.get("sql"), value.get("clarification")
+    if "monthly_trend" in value:
+        if sql or clarification or dataset is None:
+            raise GenerationError("The AI must return one monthly trend plan. Generate the SQL again.")
+        return _parse_monthly_trend(value["monthly_trend"], dataset)
     if isinstance(sql, str) and sql.strip() and not clarification:
         return Generation(sql=sql.strip())
     if isinstance(clarification, str) and clarification.strip() and not sql:
         return Generation(clarification=clarification.strip()[:2000])
-    raise GenerationError("The AI must return either a query or a clarification. Generate the SQL again.")
+    raise GenerationError("The AI must return a query, monthly trend, or clarification. Generate the SQL again.")
+
+
+def _parse_monthly_trend(plan, dataset: Dataset) -> Generation:
+    if not isinstance(plan, dict):
+        raise GenerationError("The AI returned an invalid monthly trend plan. Generate the SQL again.")
+    date, metric, filters = plan.get("date_column"), plan.get("metric"), plan.get("filters", [])
+    if not isinstance(date, str) or not isinstance(metric, str) or not isinstance(filters, list) or len(filters) > 20:
+        raise GenerationError("The AI returned an invalid monthly trend plan. Generate the SQL again.")
+    if any(not isinstance(item, dict) or set(item) != {"column", "operator", "value"} for item in filters):
+        raise GenerationError("The AI returned an invalid monthly trend filter. Generate the SQL again.")
+    trend = MonthlyTrend(date, metric, tuple(TrendFilter(**item) for item in filters))
+    try:
+        return Generation(sql=trend.sql(dataset), monthly_trend=trend)
+    except QueryError as exc:
+        raise GenerationError(str(exc)) from exc
 
 
 def _check_question(question: str) -> None:
@@ -201,7 +234,7 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
         ))
 
     # The demo intentionally supports explicit, inspectable filters only.
-    working, predicates = question, []
+    working, filters = question, []
     for column in sorted(dataset.columns, key=lambda c: len(c.name), reverse=True):
         names = {column.name.replace("_", " "), column.original_name.strip(), column.name}
         pattern = r"\bwhere\s+(?:" + "|".join(re.escape(name) for name in names) + r")\s*(>=|<=|!=|=|>|<|is|equals|above|below)\s*('[^']*'|\"[^\"]*\"|[+-]?\d+(?:\.\d+)?)"
@@ -210,8 +243,17 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
             operator, value = match.groups()
             operator = {"is": "=", "equals": "=", "above": ">", "below": "<"}.get(operator.lower(), operator)
             if value[0] in "'\"":
-                value = "'" + value[1:-1].replace("'", "''") + "'"
-            predicates.append(f"{quote_identifier(column.name)} {operator} {value}")
+                value = value[1:-1]
+            else:
+                value = float(value) if "." in value else int(value)
+                if isinstance(value, int) and not -(2**63) <= value < 2**63:
+                    try:
+                        value = float(value)
+                    except OverflowError as exc:
+                        raise GenerationError("Use a smaller number in the filter.") from exc
+                if isinstance(value, float) and not math.isfinite(value):
+                    raise GenerationError("Use a smaller number in the filter.")
+            filters.append(TrendFilter(column.name, operator, value))
             working = working[:match.start()] + " " + working[match.end():]
             break
 
@@ -219,7 +261,7 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
     if year_match:
         if len(date_columns) != 1:
             return Generation(clarification="Which ISO date field should the year filter use?")
-        predicates.append(f"strftime('%Y', {quote_identifier(date_columns[0].name)}) = '{year_match[1]}'")
+        filters.append(TrendFilter(date_columns[0].name, "year", year_match[1]))
         working = working[:year_match.start()] + " " + working[year_match.end():]
     if re.search(r"\b(where|only|except|excluding|between|before|after|since|until|during|for|with|in)\b", working, re.IGNORECASE):
         return Generation(clarification=(
@@ -227,7 +269,7 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
             "or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions."
         ))
     normalized = _words(working)
-    where = "\nWHERE " + " AND ".join(predicates) if predicates else ""
+    where = "\nWHERE " + " AND ".join(item.preview(dataset) for item in filters) if filters else ""
 
     if re.search(r"\b(show|preview|first)\b.*\b(rows|records)\b", normalized):
         number = re.search(r"\b(\d+)\b", normalized)
@@ -274,6 +316,9 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
         date = matched_dates[0] if len(matched_dates) == 1 else date_columns[0] if len(date_columns) == 1 else None
         if date is None:
             return Generation(clarification="A time trend needs one ISO date field. Which date column should I use?")
+        if grain == "month" and not is_count and operation == "SUM" and metric_role(metric.name):
+            trend = MonthlyTrend(date.name, metric.name, tuple(filters))
+            return Generation(sql=trend.sql(dataset), monthly_trend=trend)
         format_string = {"month": "%Y-%m", "year": "%Y", "day": "%Y-%m-%d"}[grain]
         grouping = f"strftime('{format_string}', {quote_identifier(date.name)})"
         return Generation(sql=(

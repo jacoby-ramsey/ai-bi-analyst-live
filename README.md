@@ -60,6 +60,8 @@ Load `sample_data/retail_sales.csv` with the sample button. It contains 24 rows 
 2. **Trend:** “How did total revenue change by month?” Monthly totals are **32,600; 38,100; 43,300; 44,500; 52,300; 59,400**. The line chart is chronological; January to June increased **82.2%**.
 3. **Clarification:** “What was our profit by category?” The sample has no profit or cost field, so the app asks for the missing information and keeps execution disabled.
 
+After running the monthly revenue trend, select **Investigate this change** or type “Investigate this change” in **Ask about this change** below the chart. The comparison defaults to May and June, when revenue increased **7,100 (13.6%)**. Select **Electronics**, then ask “Was it price or volume?” to see how 10 additional Studio monitors contributed **3,147.06** and the higher average selling price contributed **52.94**. Open **Show the evidence** to inspect the two sales records and the calculation. Ask “What about just the West?” to review and apply a region filter to the investigation.
+
 Additional checks:
 
 - “What is the total revenue?” returns **270,200**.
