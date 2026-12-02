@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import html
 import os
-import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,7 +23,8 @@ from bi_analyst.generation import (
 from bi_analyst.investigation import InvestigationContext
 from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
-from bi_analyst.storage import DatasetStore, ImportError as CSVImportError, QueryError
+from bi_analyst.sources import CsvSqliteSource, SourceError
+from bi_analyst.storage import RESULT_ROW_LIMIT, ImportError as CSVImportError, QueryError
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
@@ -93,20 +93,23 @@ def draw_kpis(kpis) -> None:
 
 apply_styles()
 settings = LLMSettings.from_environment()
-store = DatasetStore(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
 try:
-    dataset = store.active()
-except (sqlite3.Error, OSError, ValueError):
-    st.error("The saved dataset could not be opened. Check BI_DATABASE_PATH and the database file permissions.")
+    source = CsvSqliteSource(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+except SourceError as exc:
+    st.error(str(exc))
     st.stop()
+dataset = source.dataset
+snapshot = source.snapshot()
+fingerprint = snapshot.fingerprint if snapshot else None
 
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("upload_epoch", 0)
 st.session_state.setdefault("mode", "Demo mode")
 
-if st.session_state.get("active_dataset_id") != (dataset.dataset_id if dataset else None):
+active_source_fingerprint = (source.key, fingerprint)
+if st.session_state.get("active_source_fingerprint") != active_source_fingerprint:
     clear_analysis()
-    st.session_state["active_dataset_id"] = dataset.dataset_id if dataset else None
+    st.session_state["active_source_fingerprint"] = active_source_fingerprint
 
 with st.sidebar:
     st.markdown(
@@ -161,11 +164,11 @@ with st.container(border=True, key="dataset_panel"):
         )
         if uploaded is not None:
             content = uploaded.getvalue()
-            fingerprint = hashlib.sha256(uploaded.name.encode() + content).hexdigest()
-            if fingerprint != st.session_state.get("upload_fingerprint"):
-                st.session_state["upload_fingerprint"] = fingerprint
+            upload_fingerprint = hashlib.sha256(uploaded.name.encode() + content).hexdigest()
+            if upload_fingerprint != st.session_state.get("upload_fingerprint"):
+                st.session_state["upload_fingerprint"] = upload_fingerprint
                 try:
-                    store.import_csv(content, uploaded.name)
+                    source.import_csv(content, uploaded.name)
                 except (CSVImportError, OSError) as exc:
                     st.session_state["upload_error"] = str(exc) if isinstance(exc, CSVImportError) else "The file could not be saved. Check your data directory permissions."
                 else:
@@ -185,7 +188,7 @@ with st.container(border=True, key="dataset_panel"):
         )
         if st.button("Load sample sales", key="load_sample", width="stretch"):
             try:
-                store.import_csv((ROOT / "sample_data" / "retail_sales.csv").read_bytes(), "retail_sales.csv")
+                source.import_csv((ROOT / "sample_data" / "retail_sales.csv").read_bytes(), "retail_sales.csv")
             except (CSVImportError, OSError) as exc:
                 st.error(f"The sample could not be loaded: {exc}")
             else:
@@ -211,7 +214,7 @@ with st.container(border=True, key="dataset_panel"):
         preview_tab, fields_tab = st.tabs(["Data preview", "Available fields"])
         with preview_tab:
             try:
-                st.dataframe(store.preview(dataset), hide_index=True, width="stretch")
+                st.dataframe(source.preview("main.dataset"), hide_index=True, width="stretch")
             except QueryError as exc:
                 st.warning(str(exc))
             st.caption(f"First {min(dataset.row_count, 8)} of {dataset.row_count:,} rows · Saved between app restarts")
@@ -249,17 +252,20 @@ with st.container(border=True, key="analysis_panel"):
     with help_column:
         st.markdown('<div class="generation-hint">Review first. Run when you’re ready.</div>', unsafe_allow_html=True)
 
-    signature = (dataset.dataset_id if dataset else None, question, mode, model)
+    signature = (source.key, fingerprint, question, mode, model)
     if st.session_state.get("query_signature") and st.session_state.query_signature != signature:
         clear_analysis()
 
-    if generate:
+    if generate and dataset is not None and snapshot is not None:
         clear_analysis()
         try:
             with st.spinner("Preparing your SQL preview…"):
-                generated = generate_demo(question, dataset) if mode == "Demo mode" else generate_with_llm(question, dataset, replace(settings, model=model))
+                if mode == "Demo mode":
+                    generated = generate_demo(question, dataset)
+                else:
+                    generated = generate_with_llm(question, snapshot, replace(settings, model=model))
                 if generated.sql:
-                    store.validate_query(generated.sql, dataset.dataset_id)
+                    source.validate(generated.sql, snapshot.fingerprint)
                     st.session_state["generated_sql"] = generated.sql
                     st.session_state["generated_trend"] = generated.monthly_trend
                     st.session_state["query_signature"] = signature
@@ -287,17 +293,20 @@ with st.container(border=True, key="analysis_panel"):
     with run_column:
         run = st.button("Run Query", key="run_query", type="primary" if sql else "secondary", disabled=not sql, width="stretch")
     with limit_column:
-        st.markdown('<div class="generation-hint">Read-only access · Up to 500 rows · 3-second runtime limit</div>', unsafe_allow_html=True)
-    if run and sql and dataset:
+        st.markdown(
+            f'<div class="generation-hint">Read-only access · Up to {RESULT_ROW_LIMIT} rows · '
+            f'{source.timeout_seconds:g}-second runtime limit</div>', unsafe_allow_html=True,
+        )
+    if run and sql and snapshot is not None:
         st.session_state.pop("query_result", None)
         st.session_state.pop("analysis_error", None)
         clear_investigation()
         try:
             with st.spinner("Running your query locally…"):
-                result = store.run_query(sql, dataset.dataset_id)
+                result = source.run(sql, snapshot.fingerprint)
                 st.session_state["query_result"] = result
                 if trend := st.session_state.get("generated_trend"):
-                    context = InvestigationContext.from_result(dataset, trend, result)
+                    context = InvestigationContext.from_result(snapshot, trend, result)
                     if context:
                         st.session_state["investigation_context"] = context
         except QueryError as exc:
@@ -320,7 +329,7 @@ if result is not None:
         )
         if result.truncated:
             st.warning(f"Showing the first {result.row_limit} rows. KPI cards, the chart, and takeaway describe only these displayed rows. Add a filter or a LIMIT to narrow your question.")
-        st.caption(f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · {result.elapsed_ms:,.1f} ms · Executed locally in SQLite")
+        st.caption(f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · {result.elapsed_ms:,.1f} ms · {source.execution_label}")
         if result.frame.empty:
             st.info("No matching rows. Change your question or filters and generate a new query.")
         elif chart:
@@ -337,8 +346,8 @@ if result is not None:
             st.dataframe(result.frame, hide_index=True, width="stretch")
             if context:
                 investigation_button()
-        if context:
-            show_investigation(store, dataset, context)
+        if context and dataset:
+            show_investigation(source, dataset, context)
 
 st.markdown(
     '<div class="workspace-footer"><span>AI BI ANALYST</span>'

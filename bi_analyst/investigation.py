@@ -7,7 +7,8 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .storage import Column, Dataset, DatasetStore, QueryError, QueryResult, quote_identifier
+from .sources import ColumnInfo, DataSource, SchemaSnapshot, TableInfo
+from .storage import RESULT_ROW_LIMIT, Column, Dataset, DatasetStore, QueryError, QueryResult, quote_identifier
 
 Number = int | float
 FilterValue = str | Number | None
@@ -28,7 +29,7 @@ def metric_role(name: str) -> str | None:
     return None
 
 
-def _column(dataset: Dataset, name: str) -> Column:
+def _column(dataset: Dataset | TableInfo, name: str) -> Column | ColumnInfo:
     for column in dataset.columns:
         if column.name == name:
             return column
@@ -41,7 +42,7 @@ class TrendFilter:
     operator: str
     value: FilterValue
 
-    def predicate(self, dataset: Dataset) -> tuple[str, tuple[FilterValue, ...]]:
+    def predicate(self, dataset: Dataset | TableInfo) -> tuple[str, tuple[FilterValue, ...]]:
         column = _column(dataset, self.column)
         field = quote_identifier(column.name)
         operator, value = self.operator, self.value
@@ -65,7 +66,7 @@ class TrendFilter:
             raise QueryError("The trend filter needs a valid text or numeric value.")
         return f"{field} {operator} ?", (value,)
 
-    def preview(self, dataset: Dataset) -> str:
+    def preview(self, dataset: Dataset | TableInfo) -> str:
         sql, bindings = self.predicate(dataset)
         if not bindings:
             return sql
@@ -84,7 +85,7 @@ class MonthlyTrend:
     def month_expression(self) -> str:
         return f"strftime('%Y-%m', {quote_identifier(self.date_column)})"
 
-    def sql(self, dataset: Dataset) -> str:
+    def sql(self, dataset: Dataset | TableInfo) -> str:
         if _column(dataset, self.date_column).kind != "DATE":
             raise QueryError("The monthly investigation needs an ISO date field.")
         if not _column(dataset, self.metric).numeric or metric_role(self.metric) is None:
@@ -106,14 +107,17 @@ class InvestigationContext:
     periods: tuple[str, str]
 
     @classmethod
-    def from_result(cls, dataset: Dataset, trend: MonthlyTrend, result: QueryResult) -> InvestigationContext | None:
+    def from_result(
+        cls, dataset: Dataset | SchemaSnapshot, trend: MonthlyTrend, result: QueryResult,
+    ) -> InvestigationContext | None:
         months = tuple(sorted({
             month for month in result.frame.get("month", ())
             if isinstance(month, str) and re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", month)
         }))
         if len(months) < 2:
             return None
-        return cls(dataset.dataset_id, trend, months, (months[-2], months[-1]))
+        fingerprint = dataset.dataset_id if isinstance(dataset, Dataset) else dataset.fingerprint
+        return cls(fingerprint, trend, months, (months[-2], months[-1]))
 
 
 @dataclass(frozen=True)
@@ -193,9 +197,15 @@ def price_volume_fields(dataset: Dataset, metric: str) -> tuple[str, str] | None
 
 
 def _scope(
-    dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...],
+    store: DataSource | DatasetStore, dataset: Dataset, context: InvestigationContext,
+    filters: tuple[TrendFilter, ...],
 ) -> tuple[str, tuple[FilterValue, ...]]:
-    if dataset.dataset_id != context.dataset_id:
+    if isinstance(store, DatasetStore):
+        fingerprint = dataset.dataset_id
+    else:
+        snapshot = store.snapshot()
+        fingerprint = snapshot.fingerprint if snapshot is not None else None
+    if fingerprint != context.dataset_id:
         raise QueryError("The dataset changed. Run a fresh monthly trend to investigate it.")
     if _column(dataset, context.trend.date_column).kind != "DATE":
         raise QueryError("The monthly investigation needs an ISO date field.")
@@ -208,17 +218,25 @@ def _scope(
     return " AND ".join(predicates), tuple(parameters)
 
 
+def _run(
+    store: DataSource | DatasetStore, sql: str, fingerprint: str, *,
+    parameters: tuple, row_limit: int = RESULT_ROW_LIMIT,
+) -> QueryResult:
+    run = store.run_query if isinstance(store, DatasetStore) else store.run
+    return run(sql, fingerprint, parameters=parameters, row_limit=row_limit)
+
+
 def period_totals(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, metrics: tuple[str, ...],
+    store: DataSource | DatasetStore, dataset: Dataset, context: InvestigationContext, metrics: tuple[str, ...],
     filters: tuple[TrendFilter, ...] = (),
 ) -> dict[str, tuple[PeriodTotal, PeriodTotal]]:
-    where, parameters = _scope(dataset, context, filters)
+    where, parameters = _scope(store, dataset, context, filters)
     selections = [f"{context.trend.month_expression} AS period", "COUNT(*) AS observations"]
     for index, metric in enumerate(metrics):
         field = quote_identifier(_column(dataset, metric).name)
         selections.extend((f"COUNT({field}) AS present_{index}", f"SUM({field}) AS amount_{index}"))
     sql = f"SELECT {', '.join(selections)} FROM dataset WHERE {where} GROUP BY 1"
-    result = store.run_query(sql, context.dataset_id, parameters=parameters, row_limit=2)
+    result = _run(store, sql, context.dataset_id, parameters=parameters, row_limit=2)
     by_period = {period: (rows, values) for period, rows, *values in result.frame.itertuples(index=False, name=None)}
     totals = {}
     for index, metric in enumerate(metrics):
@@ -237,7 +255,7 @@ def period_totals(
 
 
 def compare(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, breakdown: str | None,
+    store: DataSource | DatasetStore, dataset: Dataset, context: InvestigationContext, breakdown: str | None,
     filters: tuple[TrendFilter, ...] = (), *, observed_parent: bool = False,
 ) -> Comparison:
     metric = context.trend.metric
@@ -247,7 +265,7 @@ def compare(
     if breakdown not in categorical_fields(dataset):
         raise QueryError("Choose a categorical field for the breakdown.")
 
-    where, parameters = _scope(dataset, context, filters)
+    where, parameters = _scope(store, dataset, context, filters)
     field = quote_identifier(breakdown)
     value = quote_identifier(metric)
     month = context.trend.month_expression
@@ -270,7 +288,9 @@ def compare(
         FROM ranked WHERE position > {TOP_MOVEMENTS} HAVING COUNT(*) > 0
         ORDER BY position
     """
-    result = store.run_query(sql, context.dataset_id, parameters=(*context.periods, *parameters), row_limit=TOP_MOVEMENTS + 1)
+    result = _run(
+        store, sql, context.dataset_id, parameters=(*context.periods, *parameters), row_limit=TOP_MOVEMENTS + 1,
+    )
     movements = tuple(Movement(*row[:-1]) for row in result.frame.itertuples(index=False, name=None))
     return Comparison(earlier, later, movements)
 
@@ -295,19 +315,19 @@ def price_volume_effects(
 
 
 def evidence(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...] = (),
-    *, missing: tuple[str, ...] = (),
+    store: DataSource | DatasetStore, dataset: Dataset, context: InvestigationContext,
+    filters: tuple[TrendFilter, ...] = (), *, missing: tuple[str, ...] = (),
 ) -> tuple[QueryResult, int]:
-    where, parameters = _scope(dataset, context, filters)
+    where, parameters = _scope(store, dataset, context, filters)
     if missing:
         missing_checks = (f"{quote_identifier(_column(dataset, name).name)} IS NULL" for name in missing)
         where += " AND (" + " OR ".join(missing_checks) + ")"
-    count = store.run_query(
-        f"SELECT COUNT(*) AS matching_rows FROM dataset WHERE {where}",
+    count = _run(
+        store, f"SELECT COUNT(*) AS matching_rows FROM dataset WHERE {where}",
         context.dataset_id, parameters=parameters, row_limit=1,
     )
-    preview = store.run_query(
-        f"SELECT * FROM dataset WHERE {where} ORDER BY {context.trend.month_expression}, "
+    preview = _run(
+        store, f"SELECT * FROM dataset WHERE {where} ORDER BY {context.trend.month_expression}, "
         f"{quote_identifier(context.trend.date_column)}, _rowid_",
         context.dataset_id, parameters=parameters,
     )
@@ -315,16 +335,16 @@ def evidence(
 
 
 def single_regions(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...],
+    store: DataSource | DatasetStore, dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...],
 ) -> tuple[str, str] | None:
     if "region" not in categorical_fields(dataset):
         return None
-    where, parameters = _scope(dataset, context, filters)
+    where, parameters = _scope(store, dataset, context, filters)
     sql = (
         f'SELECT {context.trend.month_expression} AS period, MIN("region") AS label '
         f'FROM dataset WHERE {where} GROUP BY 1 '
         'HAVING COUNT(DISTINCT "region") = 1 AND COUNT("region") = COUNT(*) ORDER BY 1'
     )
-    result = store.run_query(sql, context.dataset_id, parameters=parameters, row_limit=2)
+    result = _run(store, sql, context.dataset_id, parameters=parameters, row_limit=2)
     regions = result.frame["label"].tolist()
     return (regions[0], regions[1]) if len(regions) == 2 else None

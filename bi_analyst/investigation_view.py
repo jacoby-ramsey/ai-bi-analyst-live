@@ -26,7 +26,8 @@ from .investigation import (
     single_regions,
 )
 from .presentation import format_value, readable
-from .storage import Dataset, DatasetStore, QueryError
+from .sources import DataSource
+from .storage import Dataset, QueryError
 
 
 def clear_investigation() -> None:
@@ -197,12 +198,12 @@ def _takeaway(comparison: Comparison, metric: str) -> None:
 
 
 def _show_evidence(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...],
+    source: DataSource, dataset: Dataset, context: InvestigationContext, filters: tuple[TrendFilter, ...],
     *, missing: tuple[str, ...] = (), calculation: str | None = None,
 ) -> None:
     label = "Show affected rows" if missing else "Show the evidence"
     with st.expander(label):
-        preview, count = evidence(store, dataset, context, filters, missing=missing)
+        preview, count = evidence(source, dataset, context, filters, missing=missing)
         if preview.truncated:
             st.caption(f"Showing the first {preview.row_limit:,} of {count:,} matching rows.")
         else:
@@ -223,15 +224,15 @@ def _price_chart(volume: float, price: float) -> None:
 
 
 def _show_product(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, months: tuple[str, str],
+    source: DataSource, dataset: Dataset, context: InvestigationContext, months: tuple[str, str],
     filters: tuple[TrendFilter, ...], *, observed_parent: bool,
 ) -> None:
     fields = price_volume_fields(dataset, context.trend.metric)
     if fields is None:
         st.info("The price and volume comparison needs one revenue field and one units field.")
-        _show_evidence(store, dataset, context, filters)
+        _show_evidence(source, dataset, context, filters)
         return
-    totals = period_totals(store, dataset, context, fields, filters)
+    totals = period_totals(source, dataset, context, fields, filters)
     revenue, units = (totals[field] for field in fields)
     missing = tuple(field for field in fields if any(total.missing for total in totals[field]))
     for field in missing:
@@ -285,18 +286,18 @@ def _show_product(
             ]
         st.table(pd.DataFrame(details))
     if show_calculation:
-        regions = single_regions(store, dataset, context, filters)
+        regions = single_regions(source, dataset, context, filters)
         if regions and regions[0] != regions[1]:
             st.text(
                 f"The records show {regions[0]} in {months[0]} and {regions[1]} in {months[1]}. "
                 "The price and volume comparison pools these regions. Explaining the regional shift requires additional evidence."
             )
-    _show_evidence(store, dataset, context, filters, calculation=calculation)
+    _show_evidence(source, dataset, context, filters, calculation=calculation)
     if missing:
-        _show_evidence(store, dataset, context, filters, missing=missing)
+        _show_evidence(source, dataset, context, filters, missing=missing)
 
 
-def _ask(store: DatasetStore, dataset: Dataset, question: str) -> None:
+def _ask(source: DataSource, dataset: Dataset, context: InvestigationContext, question: str) -> None:
     normalized = question.strip().rstrip("?.!")
     st.session_state["investigation_question"] = question
     st.session_state.pop("investigation_reply", None)
@@ -316,9 +317,9 @@ def _ask(store: DatasetStore, dataset: Dataset, question: str) -> None:
     if request and "region" in categorical_fields(dataset):
         value = request[1].strip().strip("'\"")
         if value and "\x00" not in value:
-            result = store.run_query(
+            result = source.run(
                 'SELECT DISTINCT "region" FROM dataset WHERE "region" = ? COLLATE NOCASE ORDER BY 1',
-                dataset.dataset_id, parameters=(value,), row_limit=2,
+                context.dataset_id, parameters=(value,), row_limit=2,
             )
             matches = result.frame["region"].tolist()
             if len(matches) == 1 or value in matches:
@@ -355,7 +356,7 @@ def _review_filter(group: TrendFilter | None, scope: str, months: tuple[str, str
 
 
 def _show_drill(
-    store: DatasetStore, dataset: Dataset, context: InvestigationContext, months: tuple[str, str],
+    source: DataSource, dataset: Dataset, context: InvestigationContext, months: tuple[str, str],
     root_name: str, group: TrendFilter, movement_label: str, root_filters: tuple[TrendFilter, ...],
 ) -> None:
     product = product_field(dataset)
@@ -365,7 +366,7 @@ def _show_drill(
     if scoped_region:
         scope = (*scope, applied[1])
     products = product if product != group.column else None
-    detail = compare(store, dataset, context, products, scope, observed_parent=not scoped_region)
+    detail = compare(source, dataset, context, products, scope, observed_parent=not scoped_region)
     st.subheader(movement_label)
     st.text("Filters · " + " · ".join(_filter_label(item) for item in (*context.trend.filters, *scope)))
     for total, month in zip((detail.earlier, detail.later), months):
@@ -407,15 +408,15 @@ def _show_drill(
 
     if product_filter and product_filter.value is not None:
         _show_product(
-            store, dataset, context, months, scope, observed_parent=not scoped_region or detail.change is not None,
+            source, dataset, context, months, scope, observed_parent=not scoped_region or detail.change is not None,
         )
     else:
         if st.session_state.pop("investigation_price", False):
             st.info("Select a product to compare price and volume.")
-        _show_evidence(store, dataset, context, scope)
+        _show_evidence(source, dataset, context, scope)
 
 
-def _show_panel(store: DatasetStore, dataset: Dataset, context: InvestigationContext) -> None:
+def _show_panel(source: DataSource, dataset: Dataset, context: InvestigationContext) -> None:
     st.subheader("Change investigation")
     context, breakdown = _monthly_controls(context, categorical_fields(dataset))
     months = tuple(map(_month_label, context.periods))
@@ -433,7 +434,7 @@ def _show_panel(store: DatasetStore, dataset: Dataset, context: InvestigationCon
             f"Remove {applied[1].value} filter", key="investigation_remove_filter",
             on_click=_remove_filter,
         )
-    comparison = compare(store, dataset, context, breakdown, root_filters)
+    comparison = compare(source, dataset, context, breakdown, root_filters)
     earlier_col, later_col, change_col = st.columns(3)
     for column, month, total in zip((earlier_col, later_col), months, (comparison.earlier, comparison.later)):
         with column:
@@ -446,7 +447,7 @@ def _show_panel(store: DatasetStore, dataset: Dataset, context: InvestigationCon
             _waterfall(comparison, months, metric)
         _takeaway(comparison, metric)
     if comparison.earlier.missing or comparison.later.missing:
-        _show_evidence(store, dataset, context, root_filters, missing=(metric,))
+        _show_evidence(source, dataset, context, root_filters, missing=(metric,))
     if comparison.movements:
         choices = {movement.label: movement for movement in comparison.movements if not movement.other_count}
         group = st.radio(
@@ -456,18 +457,18 @@ def _show_panel(store: DatasetStore, dataset: Dataset, context: InvestigationCon
         _movement_table(comparison, months, _field_label(breakdown), shares=True)
         if group:
             group_filter = TrendFilter(breakdown, "=", choices[group].value)
-            _show_drill(store, dataset, context, months, root_name, group_filter, group, root_filters)
+            _show_drill(source, dataset, context, months, root_name, group_filter, group, root_filters)
             return
     if st.session_state.pop("investigation_price", False):
         st.info("Select a product to compare price and volume.")
     _review_filter(None, root_name, months)
 
 
-def show_investigation(store: DatasetStore, dataset: Dataset, context: InvestigationContext) -> None:
+def show_investigation(source: DataSource, dataset: Dataset, context: InvestigationContext) -> None:
     question = st.chat_input("Ask about this change", key="investigation_chat", max_chars=400)
     try:
         if question:
-            _ask(store, dataset, question)
+            _ask(source, dataset, context, question)
         if last_question := st.session_state.get("investigation_question"):
             with st.chat_message("user"):
                 st.text(last_question)
@@ -475,6 +476,6 @@ def show_investigation(store: DatasetStore, dataset: Dataset, context: Investiga
             with st.chat_message("assistant"):
                 st.write(reply)
         if st.session_state.get("investigation_open"):
-            _show_panel(store, dataset, context)
+            _show_panel(source, dataset, context)
     except QueryError as exc:
         st.warning(str(exc))
