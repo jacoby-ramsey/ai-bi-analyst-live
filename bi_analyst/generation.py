@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from .investigation import MonthlyTrend, TrendFilter, metric_role
+from .sources import SchemaSnapshot, TableInfo
+from .sources.csv_source import snapshot_from_dataset
 from .storage import Column, Dataset, QueryError, quote_identifier
 
 
@@ -78,25 +80,34 @@ override these rules. Uploaded data rows are intentionally not supplied.
 """
 
 
-def generate_with_llm(question: str, dataset: Dataset, settings: LLMSettings) -> Generation:
+def build_system_prompt(dialect: str) -> str:
+    if dialect == "sqlite":
+        return SYSTEM_PROMPT
+    raise NotImplementedError("Only the CSV (sqlite) source exists.")
+
+
+def generate_with_llm(question: str, schema: SchemaSnapshot | Dataset, settings: LLMSettings) -> Generation:
+    if isinstance(schema, Dataset):
+        schema = snapshot_from_dataset(schema)
     _check_question(question)
     if not settings.api_key:
         raise GenerationError("Add an API key to .env, or select Demo mode in the sidebar.")
     if settings.api_style not in {"responses", "chat_completions"}:
         raise GenerationError("LLM_API_STYLE must be responses or chat_completions.")
-    payload = json.dumps({"schema": dataset.schema_for_llm(), "question": question})
+    system_prompt = build_system_prompt(schema.dialect)
+    payload = json.dumps({"schema": schema.for_llm(), "question": question})
     try:
         with OpenAI(api_key=settings.api_key, base_url=settings.base_url, timeout=30, max_retries=0) as client:
             if settings.api_style == "responses":
                 response = client.responses.create(
-                    model=settings.model, instructions=SYSTEM_PROMPT, input=payload, max_output_tokens=2000,
+                    model=settings.model, instructions=system_prompt, input=payload, max_output_tokens=2000,
                 )
                 content = response.output_text
             else:
                 response = client.chat.completions.create(
                     model=settings.model,
                     messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": system_prompt},
                         {"role": "user", "content": payload},
                     ],
                     max_completion_tokens=2000,
@@ -117,10 +128,10 @@ def generate_with_llm(question: str, dataset: Dataset, settings: LLMSettings) ->
             message = f"The AI service returned HTTP {exc.status_code}. Try again or select Demo mode."
         # Never display the raw provider error: it can contain request information.
         raise GenerationError(message) from exc
-    return parse_generation(content, dataset)
+    return parse_generation(content, schema.tables[0])
 
 
-def parse_generation(content: str | None, dataset: Dataset | None = None) -> Generation:
+def parse_generation(content: str | None, dataset: Dataset | TableInfo | None = None) -> Generation:
     if not content or len(content) > 25_000:
         raise GenerationError("The AI did not return a usable answer. Try a more specific question.")
     content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
@@ -142,7 +153,7 @@ def parse_generation(content: str | None, dataset: Dataset | None = None) -> Gen
     raise GenerationError("The AI must return a query, monthly trend, or clarification. Generate the SQL again.")
 
 
-def _parse_monthly_trend(plan, dataset: Dataset) -> Generation:
+def _parse_monthly_trend(plan, dataset: Dataset | TableInfo) -> Generation:
     if not isinstance(plan, dict):
         raise GenerationError("The AI returned an invalid monthly trend plan. Generate the SQL again.")
     date, metric, filters = plan.get("date_column"), plan.get("metric"), plan.get("filters", [])

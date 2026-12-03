@@ -111,11 +111,18 @@ This loads the sample, runs both chart scenarios, attempts a malformed upload, c
 | Path | Purpose |
 | --- | --- |
 | `app.py`, `assets/style.css` | Single-screen Streamlit workspace and styling |
+| `bi_analyst/sources/` | `DataSource` interface, schema snapshots, and CSV-to-SQLite adapter |
 | `bi_analyst/storage.py` | CSV validation, SQLite persistence, guarded execution |
 | `bi_analyst/generation.py` | Schema-only API integration and offline demo rules |
 | `bi_analyst/presentation.py` | Chart selection and result-grounded takeaways |
 | `sample_data/` | Retail and inventory demo CSVs |
 | `tests/` | Backend and Streamlit integration tests |
+
+## Implementation notes
+
+The app uses `DataSource` for schema snapshots, previews, query validation, and execution. It uses the source key and snapshot fingerprint to clear stale analysis. `CsvSqliteSource` delegates to `DatasetStore` and preserves the original SQLite prompt and schema payload.
+
+The monthly investigation uses bound SQL values, so `DataSource.run` accepts an optional `parameters` tuple. Connected AI can validate monthly trend plans against the snapshot's table metadata. All pre-existing tests passed as written.
 
 ## Existing Codex launcher
 
