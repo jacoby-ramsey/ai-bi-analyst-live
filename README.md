@@ -72,6 +72,14 @@ Additional checks:
 
 Demo mode supports explicit column names, totals, averages, minimums, maximums, row counts, one grouping field, top-N rankings, day/month/year trends, one explicit `where field = 'value'` or numeric comparison, and an `in YYYY` date filter. It asks for clarification on unsupported calculations, relative dates, or ambiguous metrics. Connected AI supports more flexible phrasing and calculations, subject to the same SQL guardrails. Review the SQL to verify that it answers your business question.
 
+## Query log
+
+The **Query log** at the bottom of the app records each **Generate SQL** and **Run Query** click. It keeps the timestamp, browser session, data source, dataset version and filename, question, generation mode and model, outcome, SQL or clarification, and elapsed time. Entries indicate when generation produced a monthly trend plan. Failures include the stage and the message shown in the app. Successful runs include the row count and whether the results were truncated. Runs link to their generation entry when available.
+
+The log stays on this computer and excludes investigation activity, result rows, previews, API keys, provider URLs, and raw provider requests and responses. It keeps the newest **5,000 entries** in a separate SQLite file. The default is `data/query_log.sqlite3`. If you set `BI_DATABASE_PATH`, the log goes next to that database. Set `BI_QUERY_LOG_PATH` to choose a different file or `BI_QUERY_LOG=off` to disable logging.
+
+Open **Query log** to browse and inspect the 50 most recent entries. **Download log (CSV)** exports all retained entries, oldest first. To delete them, check the confirmation box and click **Clear log**. The active dataset and current analysis stay available.
+
 ## Data and query behavior
 
 - CSVs must be UTF-8 and contain a header and populated data. Limits: **10 MB**, **100,000 rows**, **100 columns**. Quoted commas, UTF-8 BOMs, and blank lines are supported. Leading-zero identifiers remain text. ISO dates are recognized; ambiguous locale dates remain text.
@@ -113,6 +121,7 @@ This loads the sample, runs both chart scenarios, attempts a malformed upload, c
 | `app.py`, `assets/style.css` | Single-screen Streamlit workspace and styling |
 | `bi_analyst/sources/` | `DataSource` interface, schema snapshots, and CSV-to-SQLite adapter |
 | `bi_analyst/storage.py` | CSV validation, SQLite persistence, guarded execution |
+| `bi_analyst/query_log.py` | Local query log storage, retention, and CSV export |
 | `bi_analyst/generation.py` | Schema-only API integration and offline demo rules |
 | `bi_analyst/presentation.py` | Chart selection and result-grounded takeaways |
 | `sample_data/` | Retail and inventory demo CSVs |
@@ -123,6 +132,8 @@ This loads the sample, runs both chart scenarios, attempts a malformed upload, c
 The app uses `DataSource` for schema snapshots, previews, query validation, and execution. It uses the source key and snapshot fingerprint to clear stale analysis. `CsvSqliteSource` delegates to `DatasetStore` and preserves the original SQLite prompt and schema payload.
 
 The monthly investigation uses bound SQL values, so `DataSource.run` accepts an optional `parameters` tuple. Connected AI can validate monthly trend plans against the snapshot's table metadata. All pre-existing tests passed as written.
+
+The query log uses a stateful expander to load the table and CSV when the panel is open. This requires Streamlit 1.55 or newer. The log treats any path pointing to the dataset database as unavailable. Run entries keep their original generation ID even if clearing or retention has removed that generation entry.
 
 ## Existing Codex launcher
 

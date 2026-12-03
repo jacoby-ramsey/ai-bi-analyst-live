@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import html
 import os
+import time
+import uuid
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from bi_analyst.generation import (
 from bi_analyst.investigation import InvestigationContext
 from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
+from bi_analyst.query_log import LogEntry, QueryLog
 from bi_analyst.sources import CsvSqliteSource, SourceError
 from bi_analyst.storage import RESULT_ROW_LIMIT, ImportError as CSVImportError, QueryError
 
@@ -32,9 +35,25 @@ st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_i
 
 
 def clear_analysis() -> None:
-    for key in ("generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature"):
+    for key in (
+        "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
+        "generation_log_id",
+    ):
         st.session_state.pop(key, None)
     clear_investigation()
+
+
+def log_entry(**fields) -> int | None:
+    return query_log.record(LogEntry(
+        session_id=st.session_state["log_session_id"],
+        source_key=source.key,
+        fingerprint=fingerprint,
+        dataset_name=dataset.filename if dataset else None,
+        mode="demo" if mode == "Demo mode" else "connected",
+        model=None if mode == "Demo mode" else model,
+        question=question,
+        **fields,
+    ))
 
 
 def set_question(question: str) -> None:
@@ -91,6 +110,84 @@ def draw_kpis(kpis) -> None:
                     st.metric(kpi.label, kpi.value, delta=kpi.delta, help=kpi.help_text)
 
 
+def request_query_log_clear() -> None:
+    st.session_state["query_log_clear_confirm"] = False
+    st.session_state["query_log_clear_requested"] = True
+
+
+def show_query_log(log: QueryLog) -> None:
+    cleared = log.clear() if st.session_state.pop("query_log_clear_requested", False) else None
+    count = log.count()
+    label = f"Query log · {count} {'entry' if count == 1 else 'entries'}"
+    # Streamlit can change the expander's widget identity when its label changes.
+    if st.session_state.get("query_log_panel_label") != label:
+        if "query_log_panel" in st.session_state:
+            st.session_state["query_log_panel"] = st.session_state["query_log_panel"]
+        st.session_state["query_log_panel_label"] = label
+    panel = st.expander(label, key="query_log_panel", on_change="rerun")
+    if not panel.open:
+        return
+
+    entries = log.recent(50) if count else []
+    csv_bytes = log.to_csv_bytes() if entries else b""
+    with panel:
+        if not log.available:
+            st.warning(log.last_error)
+            return
+        if cleared is not None:
+            st.success(f"Cleared {cleared} entries.")
+        if not entries:
+            st.caption("No queries logged yet. Generate SQL to start the log.")
+            return
+
+        rows = []
+        outcomes = {"sql": "SQL ready", "clarification": "Clarification", "ok": "OK"}
+        for entry in entries:
+            question = entry.question
+            mode_label = "Demo" if entry.mode == "demo" else "Connected"
+            if entry.mode == "connected" and entry.model:
+                mode_label += f" · {entry.model}"
+            row_count = "" if entry.row_count is None else str(entry.row_count)
+            if entry.truncated:
+                row_count += " (truncated)"
+            rows.append({
+                "Time": pd.Timestamp(entry.created_at).to_pydatetime().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                "Event": entry.event.capitalize(),
+                "Question": question[:80] + "…" if len(question) > 80 else question,
+                "Mode": mode_label,
+                "Outcome": f"Error ({entry.stage})" if entry.outcome == "error" else outcomes[entry.outcome],
+                "Rows": row_count,
+                "ms": round(entry.duration_ms, 1),
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, column_config={"ms": st.column_config.NumberColumn(format="%.1f")})
+
+        by_id = {entry.id: entry for entry in entries}
+
+        def inspect_label(entry_id: int) -> str:
+            entry = by_id[entry_id]
+            return f"#{entry.id} · {entry.event.capitalize()} · {entry.question[:50]}"
+
+        selected = st.selectbox("Inspect an entry", list(by_id), format_func=inspect_label, key="query_log_inspect")
+        entry = by_id[selected]
+        st.text(entry.question)
+        if entry.sql:
+            st.code(entry.sql, language="sql")
+        if entry.clarification:
+            st.text(entry.clarification)
+        if entry.error:
+            st.text(entry.error)
+        if entry.event == "run" and entry.generation_id is not None:
+            st.caption(f"From generation #{entry.generation_id}")
+
+        st.download_button(
+            "Download log (CSV)", data=csv_bytes, file_name="query_log.csv", mime="text/csv", key="query_log_download",
+        )
+        confirmed = st.checkbox(
+            f"I understand this permanently deletes all {count} entries", key="query_log_clear_confirm",
+        )
+        st.button("Clear log", key="query_log_clear", disabled=not confirmed, on_click=request_query_log_clear)
+
+
 apply_styles()
 settings = LLMSettings.from_environment()
 try:
@@ -98,6 +195,8 @@ try:
 except SourceError as exc:
     st.error(str(exc))
     st.stop()
+query_log = QueryLog.from_environment(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+st.session_state.setdefault("log_session_id", uuid.uuid4().hex)
 dataset = source.dataset
 snapshot = source.snapshot()
 fingerprint = snapshot.fingerprint if snapshot else None
@@ -141,6 +240,8 @@ with st.sidebar:
         st.caption(f"{dataset.row_count:,} rows · {len(dataset.columns)} fields\n\nSaved locally in SQLite")
     else:
         st.caption("No dataset yet. Upload a CSV or load the sample to get started.")
+    if query_log.enabled:
+        st.caption("Questions and generated SQL are logged on this computer. See Query log at the bottom of the page.")
     st.markdown(
         '<div class="sidebar-note"><span>BUILT FOR A CLEARER PICTURE</span>'
         '<p>A question. A query.<br>An answer you can inspect.</p></div>', unsafe_allow_html=True,
@@ -258,6 +359,9 @@ with st.container(border=True, key="analysis_panel"):
 
     if generate and dataset is not None and snapshot is not None:
         clear_analysis()
+        generated = None
+        stage = "generation"
+        started = time.perf_counter()
         try:
             with st.spinner("Preparing your SQL preview…"):
                 if mode == "Demo mode":
@@ -265,6 +369,7 @@ with st.container(border=True, key="analysis_panel"):
                 else:
                     generated = generate_with_llm(question, snapshot, replace(settings, model=model))
                 if generated.sql:
+                    stage = "validation"
                     source.validate(generated.sql, snapshot.fingerprint)
                     st.session_state["generated_sql"] = generated.sql
                     st.session_state["generated_trend"] = generated.monthly_trend
@@ -273,6 +378,23 @@ with st.container(border=True, key="analysis_panel"):
                     st.session_state["clarification"] = generated.clarification
         except (GenerationError, QueryError) as exc:
             st.session_state["analysis_error"] = str(exc)
+            log_entry(
+                event="generate", outcome="error", stage=stage, error=str(exc),
+                sql=generated.sql if generated is not None else None,
+                duration_ms=(time.perf_counter() - started) * 1000,
+            )
+        else:
+            duration_ms = (time.perf_counter() - started) * 1000
+            if generated.sql:
+                st.session_state["generation_log_id"] = log_entry(
+                    event="generate", outcome="sql", sql=generated.sql,
+                    monthly_trend=generated.monthly_trend is not None, duration_ms=duration_ms,
+                )
+            else:
+                log_entry(
+                    event="generate", outcome="clarification", clarification=generated.clarification,
+                    duration_ms=duration_ms,
+                )
 
     if st.session_state.get("clarification"):
         st.info(st.session_state.clarification, icon="💬")
@@ -301,6 +423,8 @@ with st.container(border=True, key="analysis_panel"):
         st.session_state.pop("query_result", None)
         st.session_state.pop("analysis_error", None)
         clear_investigation()
+        generation_id = st.session_state.get("generation_log_id")
+        started = time.perf_counter()
         try:
             with st.spinner("Running your query locally…"):
                 result = source.run(sql, snapshot.fingerprint)
@@ -312,6 +436,15 @@ with st.container(border=True, key="analysis_panel"):
         except QueryError as exc:
             st.session_state["analysis_error"] = str(exc)
             st.error(str(exc))
+            log_entry(
+                event="run", outcome="error", stage="execution", error=str(exc), sql=sql,
+                duration_ms=(time.perf_counter() - started) * 1000, generation_id=generation_id,
+            )
+        else:
+            log_entry(
+                event="run", outcome="ok", sql=sql, row_count=len(result.frame), truncated=result.truncated,
+                duration_ms=result.elapsed_ms, generation_id=generation_id,
+            )
 
 result = st.session_state.get("query_result")
 if result is not None:
@@ -348,6 +481,9 @@ if result is not None:
                 investigation_button()
         if context and dataset:
             show_investigation(source, dataset, context)
+
+if query_log.enabled:
+    show_query_log(query_log)
 
 st.markdown(
     '<div class="workspace-footer"><span>AI BI ANALYST</span>'
