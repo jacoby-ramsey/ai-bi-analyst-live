@@ -1,0 +1,40 @@
+{
+    // Open this folder with "Dev Containers: Reopen in Container".
+    // Inside the container, Codex (CLI and VS Code extension) uses the U-M GPT Toolkit,
+    // the same way the si506 course container does. Outside it, Codex is unchanged.
+    "name": "AI BI Analyst (U-M Codex)",
+    "image": "mcr.microsoft.com/devcontainers/python:3.13",
+
+    // Your U-M key: read from the project's existing .env (gitignored) when the container is created.
+    "runArgs": ["--env-file", "${localWorkspaceFolder}/.env"],
+
+    // Codex reads its config and stores its state here, not in your Mac's ~/.codex.
+    "containerEnv": {
+        "CODEX_HOME": "/home/vscode/.codex-home"
+    },
+
+    "mounts": [
+        // Codex state survives container rebuilds.
+        "source=codex-home-${localWorkspaceFolderBasename},target=/home/vscode/.codex-home,type=volume",
+        // Linux virtualenv, kept separate from the macOS .venv in your folder.
+        "source=${localWorkspaceFolderBasename}-venv,target=${containerWorkspaceFolder}/.venv,type=volume"
+    ],
+
+    "postCreateCommand": "bash ${containerWorkspaceFolder}/.devcontainer/post-create.sh",
+
+    "forwardPorts": [8501],
+    "portsAttributes": { "8501": { "label": "Streamlit" } },
+
+    "customizations": {
+        "vscode": {
+            "settings": {
+                "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+            },
+            "extensions": [
+                "ms-python.python",
+                "openai.chatgpt"
+            ]
+        }
+    },
+    "remoteUser": "vscode"
+}
