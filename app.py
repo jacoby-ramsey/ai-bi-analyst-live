@@ -152,7 +152,7 @@ def show_query_log(log: QueryLog) -> None:
                 row_count += " (truncated)"
             rows.append({
                 "Time": pd.Timestamp(entry.created_at).to_pydatetime().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-                "Event": entry.event.capitalize(),
+                "Event": entry.event.capitalize() + (" (eval)" if entry.origin == "eval" else ""),
                 "Question": question[:80] + "…" if len(question) > 80 else question,
                 "Mode": mode_label,
                 "Outcome": f"Error ({entry.stage})" if entry.outcome == "error" else outcomes[entry.outcome],
@@ -165,7 +165,8 @@ def show_query_log(log: QueryLog) -> None:
 
         def inspect_label(entry_id: int) -> str:
             entry = by_id[entry_id]
-            return f"#{entry.id} · {entry.event.capitalize()} · {entry.question[:50]}"
+            label = f"#{entry.id} · {entry.event.capitalize()} · {entry.question[:50]}"
+            return label + (" · eval" if entry.origin == "eval" else "")
 
         selected = st.selectbox("Inspect an entry", list(by_id), format_func=inspect_label, key="query_log_inspect")
         entry = by_id[selected]
