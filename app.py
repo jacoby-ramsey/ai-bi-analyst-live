@@ -27,11 +27,59 @@ from bi_analyst.investigation_view import clear_investigation, investigation_but
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
 from bi_analyst.query_log import LogEntry, QueryLog
 from bi_analyst.sources import CsvSqliteSource, SourceError
+from bi_analyst.sources.postgres_source import PostgresSource
 from bi_analyst.storage import RESULT_ROW_LIMIT, ImportError as CSVImportError, QueryError
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_icon="◈", layout="wide")
+
+
+@st.cache_resource(show_spinner=False)
+def _postgres_source(url: str, schema: str, label: str, timeout: str) -> PostgresSource:
+    return PostgresSource(url, schema, label=label or None, timeout_seconds=timeout)
+
+
+class _UnavailablePostgresSource:
+    key = "postgres"
+    dialect = "postgresql"
+    display_target = ""
+
+    def __init__(self, label: str, error: str, timeout_seconds: float):
+        self.label = label
+        self.last_error = error
+        self._timeout_seconds = timeout_seconds
+
+    def snapshot(self):
+        return None
+
+    def refresh(self):
+        raise SourceError(self.last_error)
+
+    def preview(self, table: str, rows: int = 8):
+        raise QueryError(self.last_error)
+
+    def validate(self, sql: str, fingerprint: str) -> None:
+        raise QueryError(self.last_error)
+
+    def run(self, sql: str, fingerprint: str, **kwargs):
+        raise QueryError(self.last_error)
+
+    @property
+    def timeout_seconds(self) -> float:
+        return self._timeout_seconds
+
+    @property
+    def execution_label(self) -> str:
+        return "Executed in PostgreSQL · read-only"
+
+
+def _safe_postgres_timeout(value: str) -> float:
+    try:
+        timeout = float(value)
+    except (TypeError, ValueError):
+        return 5.0
+    return timeout if 1 <= timeout <= 30 else 5.0
 
 
 def clear_analysis() -> None:
@@ -48,7 +96,7 @@ def log_entry(**fields) -> int | None:
         session_id=st.session_state["log_session_id"],
         source_key=source.key,
         fingerprint=fingerprint,
-        dataset_name=dataset.filename if dataset else None,
+        dataset_name=dataset.filename if dataset else source.label,
         mode="demo" if mode == "Demo mode" else "connected",
         model=None if mode == "Demo mode" else model,
         question=question,
@@ -192,19 +240,54 @@ def show_query_log(log: QueryLog) -> None:
 apply_styles()
 settings = LLMSettings.from_environment()
 try:
-    source = CsvSqliteSource(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+    csv_source = CsvSqliteSource(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
 except SourceError as exc:
     st.error(str(exc))
     st.stop()
 query_log = QueryLog.from_environment(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
 st.session_state.setdefault("log_session_id", uuid.uuid4().hex)
-dataset = source.dataset
-snapshot = source.snapshot()
-fingerprint = snapshot.fingerprint if snapshot else None
-
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("upload_epoch", 0)
 st.session_state.setdefault("mode", "Demo mode")
+st.session_state.setdefault("data_source", "Uploaded CSV")
+
+postgres_url = os.getenv("BI_POSTGRES_URL", "").strip()
+postgres_configured = bool(postgres_url)
+postgres_schema = os.getenv("BI_POSTGRES_SCHEMA", "public")
+postgres_label_override = os.getenv("BI_POSTGRES_LABEL", "")
+postgres_label = postgres_label_override.strip() or f"Postgres ({postgres_schema})"
+postgres_timeout = os.getenv("BI_POSTGRES_TIMEOUT", "5")
+postgres_config_error = None
+postgres_source = None
+if postgres_configured:
+    try:
+        postgres_source = _postgres_source(
+            postgres_url, postgres_schema, postgres_label_override, postgres_timeout,
+        )
+        postgres_label = postgres_source.label
+    except SourceError as exc:
+        postgres_config_error = str(exc)
+
+is_postgres_source = postgres_configured and st.session_state.get("data_source") == postgres_label
+if is_postgres_source:
+    if postgres_source is None:
+        source = _UnavailablePostgresSource(
+            postgres_label, postgres_config_error or "The PostgreSQL source could not be configured.",
+            _safe_postgres_timeout(postgres_timeout),
+        )
+    else:
+        source = postgres_source
+        if source.snapshot() is None and not source.last_error:
+            try:
+                source.refresh()
+            except SourceError:
+                pass
+else:
+    source = csv_source
+
+dataset = source.dataset if source.key == "csv" else None
+snapshot = source.snapshot()
+fingerprint = snapshot.fingerprint if snapshot else None
 
 active_source_fingerprint = (source.key, fingerprint)
 if st.session_state.get("active_source_fingerprint") != active_source_fingerprint:
@@ -223,23 +306,58 @@ with st.sidebar:
         '<a class="nav-item" href="#analysis" target="_self">⌘ &nbsp; Ask a question</a>',
         unsafe_allow_html=True,
     )
+    if postgres_configured:
+        st.markdown('<div class="sidebar-label mode-label">DATA SOURCE</div>', unsafe_allow_html=True)
+        st.radio(
+            "Data source", ["Uploaded CSV", postgres_label], key="data_source",
+            label_visibility="collapsed", on_change=clear_analysis,
+        )
     st.markdown('<div class="sidebar-label mode-label">QUERY GENERATION</div>', unsafe_allow_html=True)
-    mode = st.radio("Generation mode", ["Demo mode", "Connected AI"], key="mode", label_visibility="collapsed", on_change=clear_analysis)
-    if mode == "Demo mode":
+    if is_postgres_source:
+        st.session_state["mode"] = "Connected AI"
+        mode = st.radio(
+            "Generation mode", ["Demo mode", "Connected AI"], index=1, key="mode",
+            label_visibility="collapsed", disabled=True,
+        )
+        st.caption("Database connections use Connected AI.")
+        model = st.text_input("Model", value=settings.model, key="model", on_change=clear_analysis)
+        st.caption(
+            "Only your question and the database schema (table and column names, types, comments and relationships) "
+            "go to the AI provider. Data rows stay in your database."
+        )
+        if not settings.api_key:
+            st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
+        else:
+            st.caption("API key found in your environment.")
+    else:
+        mode = st.radio("Generation mode", ["Demo mode", "Connected AI"], key="mode", label_visibility="collapsed", on_change=clear_analysis)
+    if not is_postgres_source and mode == "Demo mode":
         st.caption("Rules-based examples. No API calls. Try totals, averages, rankings, and monthly trends.")
         model = settings.model
-    else:
+    elif not is_postgres_source:
         model = st.text_input("Model", value=settings.model, key="model", on_change=clear_analysis)
         st.caption("Only your question and column schema go to the AI provider. Data rows stay local.")
         if not settings.api_key:
             st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
         else:
             st.caption("API key found in your environment.")
-    st.markdown('<div class="sidebar-label mode-label">ACTIVE DATASET</div>', unsafe_allow_html=True)
-    if dataset:
+    if is_postgres_source:
+        st.markdown('<div class="sidebar-label mode-label">ACTIVE SOURCE</div>', unsafe_allow_html=True)
+        if snapshot:
+            st.markdown(f'<div class="sidebar-file">▤ &nbsp; {html.escape(source.label)}</div>', unsafe_allow_html=True)
+            st.caption(
+                f"{len(snapshot.tables)} tables · PostgreSQL {html.escape(snapshot.server_version or '')}"
+                f"\n\n{html.escape(source.display_target)}"
+            )
+        else:
+            st.markdown(f'<div class="sidebar-file">▤ &nbsp; {html.escape(source.label)}</div>', unsafe_allow_html=True)
+            st.caption("Not connected")
+    else:
+        st.markdown('<div class="sidebar-label mode-label">ACTIVE DATASET</div>', unsafe_allow_html=True)
+    if not is_postgres_source and dataset:
         st.markdown(f'<div class="sidebar-file">▤ &nbsp; {html.escape(dataset.filename)}</div>', unsafe_allow_html=True)
         st.caption(f"{dataset.row_count:,} rows · {len(dataset.columns)} fields\n\nSaved locally in SQLite")
-    else:
+    elif not is_postgres_source:
         st.caption("No dataset yet. Upload a CSV or load the sample to get started.")
     if query_log.enabled:
         st.caption("Questions and generated SQL are logged on this computer. See Query log at the bottom of the page.")
@@ -256,81 +374,157 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-heading("YOUR DATA", "Dataset", "Start with a CSV. Every answer begins with the data you choose.", "dataset")
-with st.container(border=True, key="dataset_panel"):
-    upload_column, sample_column = st.columns([1.6, 1], gap="large")
-    with upload_column:
-        uploaded = st.file_uploader(
-            "Upload or replace your CSV", type=["csv"], key=f"csv_upload_{st.session_state.upload_epoch}",
-            help="UTF-8 CSV with a header. Up to 10 MB, 100,000 rows, and 100 columns. A failed upload keeps your active data.",
-        )
-        if uploaded is not None:
-            content = uploaded.getvalue()
-            upload_fingerprint = hashlib.sha256(uploaded.name.encode() + content).hexdigest()
-            if upload_fingerprint != st.session_state.get("upload_fingerprint"):
-                st.session_state["upload_fingerprint"] = upload_fingerprint
+if is_postgres_source:
+    heading("YOUR DATA", "Database", "Ask questions across the tables in your database.", "dataset")
+    with st.container(border=True, key="dataset_panel"):
+        st.caption("Switch to Uploaded CSV in the sidebar to upload a file.")
+        if source.last_error:
+            st.error(source.last_error)
+            if st.button("Retry connection", key="postgres_retry"):
                 try:
-                    source.import_csv(content, uploaded.name)
+                    source.refresh()
+                except SourceError:
+                    pass
+                st.rerun()
+        elif snapshot is not None:
+            st.markdown(
+                f'<div class="dataset-filename">{html.escape(source.label)} <span>ACTIVE SOURCE</span></div>',
+                unsafe_allow_html=True,
+            )
+            st.caption(
+                f"PostgreSQL {html.escape(snapshot.server_version or '')} · schema {html.escape(snapshot.default_schema)}"
+                f" · {html.escape(source.display_target)} · read-only"
+            )
+            metrics = st.columns(3)
+            with metrics[0]:
+                st.metric("Tables", len(snapshot.tables))
+            with metrics[1]:
+                st.metric("Columns", sum(len(table.columns) for table in snapshot.tables))
+            with metrics[2]:
+                st.metric("Relationships", len(snapshot.relationships))
+            if st.button("Refresh schema", key="postgres_refresh"):
+                try:
+                    source.refresh()
+                except SourceError:
+                    pass
+                st.rerun()
+
+            tables_tab, relationships_tab, preview_tab = st.tabs(["Tables & fields", "Relationships", "Data preview"])
+            foreign_keys = {}
+            for relationship in snapshot.relationships:
+                for from_column, to_column in zip(relationship.from_columns, relationship.to_columns):
+                    foreign_keys[(relationship.from_table, from_column)] = f"FK → {relationship.to_table}.{to_column}"
+            with tables_tab:
+                for table in snapshot.tables:
+                    row_label = "view" if table.is_view else f"≈{table.approx_rows if table.approx_rows is not None else '?'} rows"
+                    with st.expander(f"{table.name} · {row_label}"):
+                        st.dataframe(pd.DataFrame([
+                            {
+                                "Column": column.name,
+                                "Type": column.db_type,
+                                "Key": "PK" if column.primary_key else foreign_keys.get((table.name, column.name), ""),
+                                "Nullable": column.nullable,
+                                "Comment": column.comment,
+                            }
+                            for column in table.columns
+                        ]), hide_index=True, width="stretch")
+                        if table.comment:
+                            st.caption(table.comment)
+            with relationships_tab:
+                relationship_rows = [
+                    {"From": f"{relationship.from_table}.{from_column}",
+                     "To": f"{relationship.to_table}.{to_column}"}
+                    for relationship in snapshot.relationships
+                    for from_column, to_column in zip(relationship.from_columns, relationship.to_columns)
+                ]
+                st.dataframe(pd.DataFrame(relationship_rows, columns=["From", "To"]), hide_index=True, width="stretch")
+            with preview_tab:
+                table_name = st.selectbox(
+                    "Table", [table.name for table in snapshot.tables], key="postgres_preview_table",
+                )
+                try:
+                    st.dataframe(source.preview(table_name), hide_index=True, width="stretch")
+                except QueryError as exc:
+                    st.warning(str(exc))
+                st.caption("Preview runs in your database. It is never sent to the AI.")
+        else:
+            st.error("The PostgreSQL schema is not available. Retry the connection.")
+else:
+    heading("YOUR DATA", "Dataset", "Start with a CSV. Every answer begins with the data you choose.", "dataset")
+    with st.container(border=True, key="dataset_panel"):
+        upload_column, sample_column = st.columns([1.6, 1], gap="large")
+        with upload_column:
+            uploaded = st.file_uploader(
+                "Upload or replace your CSV", type=["csv"], key=f"csv_upload_{st.session_state.upload_epoch}",
+                help="UTF-8 CSV with a header. Up to 10 MB, 100,000 rows, and 100 columns. A failed upload keeps your active data.",
+            )
+            if uploaded is not None:
+                content = uploaded.getvalue()
+                upload_fingerprint = hashlib.sha256(uploaded.name.encode() + content).hexdigest()
+                if upload_fingerprint != st.session_state.get("upload_fingerprint"):
+                    st.session_state["upload_fingerprint"] = upload_fingerprint
+                    try:
+                        source.import_csv(content, uploaded.name)
+                    except (CSVImportError, OSError) as exc:
+                        st.session_state["upload_error"] = str(exc) if isinstance(exc, CSVImportError) else "The file could not be saved. Check your data directory permissions."
+                    else:
+                        st.session_state.pop("upload_error", None)
+                        clear_analysis()
+                        st.session_state["upload_notice"] = "Dataset saved. You’re ready to ask a question."
+                        st.rerun()
+            if st.session_state.get("upload_error"):
+                st.error(st.session_state["upload_error"])
+                if dataset:
+                    st.caption(f"Your previous dataset, {dataset.filename}, is still active.")
+        with sample_column:
+            st.markdown(
+                '<div class="sample-callout"><span class="eyebrow">A QUICK TEST DRIVE</span>'
+                '<h3>Meet your next insight.</h3><p>Explore six months of sample retail sales, '
+                'from category leaders to monthly trends.</p></div>', unsafe_allow_html=True,
+            )
+            if st.button("Load sample sales", key="load_sample", width="stretch"):
+                try:
+                    source.import_csv((ROOT / "sample_data" / "retail_sales.csv").read_bytes(), "retail_sales.csv")
                 except (CSVImportError, OSError) as exc:
-                    st.session_state["upload_error"] = str(exc) if isinstance(exc, CSVImportError) else "The file could not be saved. Check your data directory permissions."
+                    st.error(f"The sample could not be loaded: {exc}")
                 else:
                     st.session_state.pop("upload_error", None)
+                    st.session_state.pop("upload_fingerprint", None)
+                    st.session_state["upload_epoch"] += 1
                     clear_analysis()
-                    st.session_state["upload_notice"] = "Dataset saved. You’re ready to ask a question."
+                    st.session_state["upload_notice"] = "Sample sales loaded. Try a suggested question below."
                     st.rerun()
-        if st.session_state.get("upload_error"):
-            st.error(st.session_state["upload_error"])
-            if dataset:
-                st.caption(f"Your previous dataset, {dataset.filename}, is still active.")
-    with sample_column:
-        st.markdown(
-            '<div class="sample-callout"><span class="eyebrow">A QUICK TEST DRIVE</span>'
-            '<h3>Meet your next insight.</h3><p>Explore six months of sample retail sales, '
-            'from category leaders to monthly trends.</p></div>', unsafe_allow_html=True,
-        )
-        if st.button("Load sample sales", key="load_sample", width="stretch"):
-            try:
-                source.import_csv((ROOT / "sample_data" / "retail_sales.csv").read_bytes(), "retail_sales.csv")
-            except (CSVImportError, OSError) as exc:
-                st.error(f"The sample could not be loaded: {exc}")
-            else:
-                st.session_state.pop("upload_error", None)
-                st.session_state.pop("upload_fingerprint", None)
-                st.session_state["upload_epoch"] += 1
-                clear_analysis()
-                st.session_state["upload_notice"] = "Sample sales loaded. Try a suggested question below."
-                st.rerun()
-        st.caption("24 rows · 6 fields · January–June 2026")
+            st.caption("24 rows · 6 fields · January–June 2026")
 
-    if st.session_state.get("upload_notice"):
-        st.success(st.session_state.pop("upload_notice"))
-    if dataset:
-        st.markdown(f'<div class="dataset-filename">{html.escape(dataset.filename)} <span>ACTIVE DATASET</span></div>', unsafe_allow_html=True)
-        stats = st.columns(3)
-        with stats[0]:
-            st.metric("Rows", f"{dataset.row_count:,}")
-        with stats[1]:
-            st.metric("Fields", len(dataset.columns))
-        with stats[2]:
-            st.metric("Numeric fields", sum(c.numeric for c in dataset.columns))
-        preview_tab, fields_tab = st.tabs(["Data preview", "Available fields"])
-        with preview_tab:
-            try:
-                st.dataframe(source.preview("main.dataset"), hide_index=True, width="stretch")
-            except QueryError as exc:
-                st.warning(str(exc))
-            st.caption(f"First {min(dataset.row_count, 8)} of {dataset.row_count:,} rows · Saved between app restarts")
-        with fields_tab:
-            st.dataframe(pd.DataFrame([
-                {"Original header": c.original_name, "SQL field": c.name, "Type": c.kind, "Missing values": c.null_count}
-                for c in dataset.columns
-            ]), hide_index=True, width="stretch")
-            st.caption('Queries use the table "dataset" and the SQL field names above. Dates are stored as ISO text.')
-    else:
-        st.markdown(
-            '<div class="empty-dataset"><span>▤</span><div><strong>A little data goes a long way.</strong>'
-            '<p>Your preview and available fields will appear here.</p></div></div>', unsafe_allow_html=True,
-        )
+        if st.session_state.get("upload_notice"):
+            st.success(st.session_state.pop("upload_notice"))
+        if dataset:
+            st.markdown(f'<div class="dataset-filename">{html.escape(dataset.filename)} <span>ACTIVE DATASET</span></div>', unsafe_allow_html=True)
+            stats = st.columns(3)
+            with stats[0]:
+                st.metric("Rows", f"{dataset.row_count:,}")
+            with stats[1]:
+                st.metric("Fields", len(dataset.columns))
+            with stats[2]:
+                st.metric("Numeric fields", sum(c.numeric for c in dataset.columns))
+            preview_tab, fields_tab = st.tabs(["Data preview", "Available fields"])
+            with preview_tab:
+                try:
+                    st.dataframe(source.preview("main.dataset"), hide_index=True, width="stretch")
+                except QueryError as exc:
+                    st.warning(str(exc))
+                st.caption(f"First {min(dataset.row_count, 8)} of {dataset.row_count:,} rows · Saved between app restarts")
+            with fields_tab:
+                st.dataframe(pd.DataFrame([
+                    {"Original header": c.original_name, "SQL field": c.name, "Type": c.kind, "Missing values": c.null_count}
+                    for c in dataset.columns
+                ]), hide_index=True, width="stretch")
+                st.caption('Queries use the table "dataset" and the SQL field names above. Dates are stored as ISO text.')
+        else:
+            st.markdown(
+                '<div class="empty-dataset"><span>▤</span><div><strong>A little data goes a long way.</strong>'
+                '<p>Your preview and available fields will appear here.</p></div></div>', unsafe_allow_html=True,
+            )
 
 heading("ASK & EXPLORE", "Analysis", "A plain-English question, with the query behind every answer.", "analysis")
 with st.container(border=True, key="analysis_panel"):
@@ -346,11 +540,11 @@ with st.container(border=True, key="analysis_panel"):
     question = st.text_area(
         "What would you like to know?", key="question", height=100,
         placeholder="Which five product categories generated the most revenue?",
-        disabled=dataset is None, on_change=clear_analysis, max_chars=2000,
+        disabled=snapshot is None, on_change=clear_analysis, max_chars=2000,
     )
     generate_column, help_column = st.columns([1, 3])
     with generate_column:
-        generate = st.button("Generate SQL", key="generate", type="primary", width="stretch", disabled=not dataset or (mode == "Connected AI" and not settings.api_key))
+        generate = st.button("Generate SQL", key="generate", type="primary", width="stretch", disabled=snapshot is None or (mode == "Connected AI" and not settings.api_key))
     with help_column:
         st.markdown('<div class="generation-hint">Review first. Run when you’re ready.</div>', unsafe_allow_html=True)
 
@@ -358,7 +552,7 @@ with st.container(border=True, key="analysis_panel"):
     if st.session_state.get("query_signature") and st.session_state.query_signature != signature:
         clear_analysis()
 
-    if generate and dataset is not None and snapshot is not None:
+    if generate and snapshot is not None:
         clear_analysis()
         generated = None
         stage = "generation"

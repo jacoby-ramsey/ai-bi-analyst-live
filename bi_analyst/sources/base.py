@@ -45,11 +45,20 @@ class TableInfo:
 
 
 @dataclass(frozen=True)
+class Relationship:
+    from_table: str
+    from_columns: tuple[str, ...]
+    to_table: str
+    to_columns: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SchemaSnapshot:
     dialect: Dialect
     server_version: str | None
     default_schema: str
     tables: tuple[TableInfo, ...]
+    relationships: tuple[Relationship, ...] = ()
     fingerprint: str = ""
 
     def for_llm(self) -> dict:
@@ -62,6 +71,37 @@ class SchemaSnapshot:
                 "columns": [
                     {"name": c.name, "original_header": c.original_name, "type": c.kind}
                     for c in table.columns
+                ],
+            }
+        if self.dialect == "postgresql":
+            return {
+                "dialect": "postgresql",
+                "server_version": self.server_version,
+                "schema": self.default_schema,
+                "tables": [
+                    {
+                        "name": table.name,
+                        "kind": "view" if table.is_view else "table",
+                        "comment": table.comment[:300] if table.comment else None,
+                        "columns": [
+                            {
+                                "name": column.name,
+                                "type": column.db_type,
+                                "primary_key": column.primary_key,
+                                "nullable": column.nullable,
+                                "comment": column.comment[:300] if column.comment else None,
+                            }
+                            for column in table.columns
+                        ],
+                    }
+                    for table in self.tables
+                ],
+                "relationships": [
+                    {
+                        "from": f"{relationship.from_table}({', '.join(relationship.from_columns)})",
+                        "to": f"{relationship.to_table}({', '.join(relationship.to_columns)})",
+                    }
+                    for relationship in self.relationships
                 ],
             }
         raise NotImplementedError("Only the CSV (sqlite) source exists.")

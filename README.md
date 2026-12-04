@@ -72,6 +72,64 @@ Additional checks:
 
 Demo mode supports explicit column names, totals, averages, minimums, maximums, row counts, one grouping field, top-N rankings, day/month/year trends, one explicit `where field = 'value'` or numeric comparison, and an `in YYYY` date filter. It asks for clarification on unsupported calculations, relative dates, or ambiguous metrics. Connected AI supports more flexible phrasing and calculations, subject to the same SQL guardrails. Review the SQL to verify that it answers your business question.
 
+## Postgres connection
+
+Postgres is optional. When `BI_POSTGRES_URL` is unset, the app stays CSV-only. When configured, choose the database under **Data source** in the sidebar. The app reads every table and view the configured read-only user can select in one schema.
+
+### Quick start
+
+1. Put these settings in the ignored `.env` file. Replace the password placeholder with the password for the `bi_readonly` role created by the demo seed. Choose a local superuser password for Compose; keep both passwords in `.env` only.
+
+   ```dotenv
+   BI_POSTGRES_URL=postgresql://bi_readonly:<read-only-password>@localhost:5433/bi_demo
+   BI_POSTGRES_SCHEMA=sales
+   BI_POSTGRES_ADMIN_PASSWORD=<local-admin-password>
+   BI_POSTGRES_ADMIN_URL=postgresql://postgres:<local-admin-password>@localhost:5433/bi_demo
+   # BI_POSTGRES_LABEL=Demo Postgres (sales)
+   # BI_POSTGRES_TIMEOUT=5
+   ```
+
+2. Start the local database with `docker compose up -d`. The seed runs on first startup. Use `docker compose down -v` to remove the demo database and reset it.
+3. Restart the app and select **Demo Postgres (sales)** under **Data source**.
+
+Try **“What is total revenue by category?”**, **“How did total revenue change by month?”**, and **“What was our profit by category?”**. The database can answer the profit question by joining order lines to product costs. The CSV has no cost field, so it asks for clarification.
+
+### Using your own database
+
+Create a dedicated login that can only read the configured schema. For example, run these statements as a database administrator after replacing the password placeholder and database/schema names:
+
+```sql
+CREATE ROLE bi_readonly LOGIN PASSWORD '<choose-a-password>';
+GRANT CONNECT ON DATABASE your_database TO bi_readonly;
+GRANT USAGE ON SCHEMA sales TO bi_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA sales TO bi_readonly;
+ALTER ROLE bi_readonly SET default_transaction_read_only = on;
+ALTER ROLE bi_readonly SET statement_timeout = '5s';
+```
+
+Put the resulting connection URL in `.env` as `BI_POSTGRES_URL`, then set `BI_POSTGRES_SCHEMA` to the schema you granted. Add grants for future tables through your database's default-privilege rules. The app refuses superusers and accounts that can write to tables or create objects in the configured schema.
+
+The demo seed deliberately grants its read-only user access to a synthetic table in another schema so the app's own schema checks can be exercised. For your own database, grant access only to the schema you want analyzed.
+
+### Safety and privacy
+
+- Connect with a database account that cannot change data.
+- Run each query in a read-only transaction and always roll it back.
+- Ask PostgreSQL to explain the query plan first; reject plans that read another schema, write data, or lock rows.
+- Allow one `SELECT` or `WITH … SELECT` statement at a time.
+- Send only the question and schema (table and column names, types, comments, and relationships) to Connected AI. Rows and previews stay in the database.
+- Display the connection as `user@host:port/database`; never show the password or raw URL.
+
+Database sources do not support Demo mode, suggested questions, **Investigate this change**, or the evaluation script yet.
+
+Inside the dev container, `localhost` points to that container. To reach a database running on your Mac, use `host.docker.internal:5433` in `BI_POSTGRES_URL`.
+
+To run the real Postgres integration tests, configure both `BI_POSTGRES_URL` and `BI_POSTGRES_ADMIN_URL` in `.env`, start the seeded database, then run:
+
+```bash
+.venv/bin/python -c 'from dotenv import load_dotenv; import os, pytest; load_dotenv(".env"); os.environ["BI_TEST_POSTGRES_URL"] = os.environ["BI_POSTGRES_URL"]; os.environ["BI_TEST_POSTGRES_ADMIN_URL"] = os.environ["BI_POSTGRES_ADMIN_URL"]; raise SystemExit(pytest.main(["-m", "postgres"]))'
+```
+
 ## Query log
 
 The **Query log** at the bottom of the app records each **Generate SQL** and **Run Query** click. It keeps the timestamp, browser session, data source, dataset version and filename, question, generation mode and model, outcome, SQL or clarification, and elapsed time. Entries indicate when generation produced a monthly trend plan. Failures include the stage and the message shown in the app. Successful runs include the row count and whether the results were truncated. Runs link to their generation entry when available.
@@ -120,6 +178,9 @@ This loads the sample, runs both chart scenarios, attempts a malformed upload, c
 | --- | --- |
 | `app.py`, `assets/style.css` | Single-screen Streamlit workspace and styling |
 | `bi_analyst/sources/` | `DataSource` interface, schema snapshots, and CSV-to-SQLite adapter |
+| `bi_analyst/sources/postgres_source.py` | Read-only PostgreSQL source and schema discovery |
+| `db/postgres_seed.sql` | Seed for the disposable local PostgreSQL demo |
+| `docker-compose.yml` | Local PostgreSQL 16 demo service |
 | `bi_analyst/storage.py` | CSV validation, SQLite persistence, guarded execution |
 | `bi_analyst/query_log.py` | Local query log storage, retention, and CSV export |
 | `bi_analyst/generation.py` | Schema-only API integration and offline demo rules |
@@ -134,6 +195,12 @@ The app uses `DataSource` for schema snapshots, previews, query validation, and 
 The monthly investigation uses bound SQL values, so `DataSource.run` accepts an optional `parameters` tuple. Connected AI can validate monthly trend plans against the snapshot's table metadata. All pre-existing tests passed as written.
 
 The query log uses a stateful expander to load the table and CSV when the panel is open. This requires Streamlit 1.55 or newer. The log treats any path pointing to the dataset database as unavailable. Run entries keep their original generation ID even if clearing or retention has removed that generation entry.
+
+The one allowed existing test edit changes the unsupported-prompt assertion in `tests/test_sources.py` from PostgreSQL to MySQL. The Compose superuser password is read from `BI_POSTGRES_ADMIN_PASSWORD` in `.env`, and documentation examples use placeholders, so passwords are not stored in Compose, README, or `.env.example`.
+
+The demo seed contains a dev-only password by design; it is only for the throwaway local database with synthetic data.
+
+Docker is unavailable in this workspace, so the Postgres integration tests were added but could not run against a database.
 
 ## Existing Codex launcher
 

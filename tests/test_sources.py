@@ -103,7 +103,7 @@ def test_llm_request_matches_the_legacy_input_and_prompt(retail_source):
 def test_system_prompt_for_sqlite_is_unchanged():
     assert build_system_prompt("sqlite") == SYSTEM_PROMPT
     with pytest.raises(NotImplementedError):
-        build_system_prompt("postgresql")
+        build_system_prompt("mysql")
 
 
 def test_readme_demo_answers_match_the_store(store, retail_source):
