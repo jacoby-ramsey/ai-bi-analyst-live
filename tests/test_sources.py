@@ -144,6 +144,12 @@ def test_replacing_csv_invalidates_a_validated_query(retail_source):
     assert str(error.value) == "The dataset changed. Generate a new SQL preview before running it."
 
 
+def test_csv_validate_returns_table_names_for_valid_queries(retail_source):
+    snapshot = retail_source.snapshot()
+    assert snapshot is not None
+    assert retail_source.validate("SELECT SUM(revenue) FROM dataset", snapshot.fingerprint) == ("dataset",)
+
+
 @pytest.mark.parametrize("sql", [
     "DROP TABLE dataset", "DELETE FROM dataset", "UPDATE dataset SET revenue=0", "INSERT INTO dataset VALUES (1)",
     "PRAGMA table_info(dataset)", "ATTACH DATABASE ':memory:' AS other",

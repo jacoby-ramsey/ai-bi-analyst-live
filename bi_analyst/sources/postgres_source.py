@@ -44,7 +44,7 @@ def check_statement_text(statement: str) -> str:
     return statement
 
 
-def check_plan(plan, schema: str) -> None:
+def check_plan(plan, schema: str) -> tuple[str, ...]:
     """Reject plan nodes that read outside the configured schema or write/lock."""
     if isinstance(plan, str):
         try:
@@ -77,6 +77,11 @@ def check_plan(plan, schema: str) -> None:
     if outside:
         names = ", ".join(sorted(outside))
         raise QueryError(f"This query reads tables outside the {schema} schema ({names}).")
+    return tuple(sorted({
+        f"{node['Schema']}.{node['Relation Name']}"
+        for node in nodes
+        if "Relation Name" in node and node.get("Schema") == schema
+    }))
 
 
 def kind_for_postgres_type(db_type: str) -> str:
@@ -398,7 +403,7 @@ class PostgresSource:
         if self._snapshot is None or fingerprint != self._snapshot.fingerprint:
             raise QueryError(_STALE_ERROR)
 
-    def _explain(self, statement: str, timeout_seconds: float) -> None:
+    def _explain(self, statement: str, timeout_seconds: float) -> tuple[str, ...]:
         milliseconds = _timeout_milliseconds(timeout_seconds)
         try:
             with self._connect() as connection:
@@ -408,7 +413,7 @@ class PostgresSource:
                         cursor.execute(f"SET LOCAL statement_timeout = '{milliseconds}ms'")
                         cursor.execute(f"EXPLAIN (VERBOSE, FORMAT JSON) {statement}")
                         plan = cursor.fetchone()[0]
-            check_plan(plan, self.schema)
+            return check_plan(plan, self.schema)
         except QueryError:
             raise
         except psycopg.Error as exc:
@@ -429,8 +434,10 @@ class PostgresSource:
         self._explain(statement, timeout_seconds)
         return statement
 
-    def validate(self, sql: str, fingerprint: str) -> None:
-        self._validate(sql, fingerprint, self.timeout_seconds)
+    def validate(self, sql: str, fingerprint: str) -> tuple[str, ...]:
+        self._check_fingerprint(fingerprint)
+        statement = check_statement_text(sql)
+        return self._explain(statement, self.timeout_seconds)
 
     def run(
         self,

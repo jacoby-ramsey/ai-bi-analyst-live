@@ -91,6 +91,19 @@ def test_plan_check_walks_nested_nodes_and_guards_relations_and_writes():
         check_plan({"Plan": {"Node Type": "ModifyTable", "Plans": [
             {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "orders"},
         ]}}, "sales")
+
+
+def test_plan_check_returns_sorted_unique_qualified_table_names():
+    plan = {"Plan": {"Node Type": "Hash Join", "Plans": [
+        {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "products"},
+        {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "order_items"},
+        {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "categories"},
+        {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "order_items"},
+    ]}}
+    assert check_plan(plan, "sales") == (
+        "sales.categories", "sales.order_items", "sales.products",
+    )
+    assert check_plan({"Plan": {"Node Type": "Result"}}, "sales") == ()
     with pytest.raises(QueryError, match="change or lock"):
         check_plan({"Plan": {"Node Type": "LockRows", "Plans": [
             {"Node Type": "Seq Scan", "Schema": "sales", "Relation Name": "orders"},

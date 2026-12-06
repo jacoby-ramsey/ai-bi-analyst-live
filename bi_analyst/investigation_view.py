@@ -150,7 +150,7 @@ def _waterfall(comparison: Comparison, months: tuple[str, str], metric: str) -> 
             labelAngle=-25, labelLimit=150, grid=False,
         ),
     )
-    y = alt.Y("end:Q", title=_field_label(metric), axis=alt.Axis(format="~s", gridColor="#E9EEF0"))
+    y = alt.Y("end:Q", title=_field_label(metric), axis=alt.Axis(format="~s"))
     connectors = alt.Chart(plot.iloc[:-1]).mark_rule(color="#8799A0", strokeDash=[4, 3]).encode(
         x=x, x2="next_step:Q", y=y,
     )
@@ -159,7 +159,7 @@ def _waterfall(comparison: Comparison, months: tuple[str, str], metric: str) -> 
         color=alt.Color(
             "kind:N", legend=None,
             scale=alt.Scale(domain=["Month total", "Gain", "Loss", "No change"],
-                            range=["#25454E", "#147D70", "#A54838", "#8799A0"]),
+                            range=["#7F95A0", "#2E9C86", "#C8553D", "#7F95A0"]),
         ),
         tooltip=[alt.Tooltip("label:N", title="Step"), alt.Tooltip("amount:N", title="Amount")],
     )
@@ -215,8 +215,8 @@ def _show_evidence(
 
 def _price_chart(volume: float, price: float) -> None:
     plot = pd.DataFrame({"driver": ["Volume", "Price"], "effect": [volume, price], "label": [_signed(volume), _signed(price)]})
-    chart = alt.Chart(plot).mark_bar(size=24, color="#147D70").encode(
-        x=alt.X("effect:Q", title="Effect on revenue", axis=alt.Axis(format="~s", gridColor="#E9EEF0")),
+    chart = alt.Chart(plot).mark_bar(size=24).encode(
+        x=alt.X("effect:Q", title="Effect on revenue", axis=alt.Axis(format="~s")),
         y=alt.Y("driver:N", title=None, sort=["Volume", "Price"]),
         tooltip=[alt.Tooltip("driver:N", title="Driver"), alt.Tooltip("label:N", title="Revenue effect")],
     ).properties(height=96).configure_view(strokeWidth=0)

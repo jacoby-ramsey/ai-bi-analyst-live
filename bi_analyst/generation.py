@@ -25,6 +25,7 @@ class Generation:
     sql: str | None = None
     clarification: str | None = None
     monthly_trend: MonthlyTrend | None = None
+    explanation: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,7 @@ class LLMSettings:
 
 
 SYSTEM_PROMPT = """You translate business questions into read-only SQLite analysis.
-Return exactly one JSON object, with one of these keys: sql, monthly_trend,
-or clarification. No markdown.
+Return exactly one JSON object. To answer, return {"sql": "SELECT ...", "explanation": ["step", ...]}. "explanation" is a list of 1 to 5 short plain-English steps a non-technical reader can follow: which rows are kept, how they are grouped, what is calculated, how results are sorted, and any limit. Do not use SQL keywords, quote marks around field names, or numbers from the data. To ask a question instead, return {"clarification": "..."}.
 
 For a chronological monthly sum of a single numeric revenue or units field,
 use monthly_trend when the question fits this form exactly. Example:
@@ -59,8 +59,9 @@ Use the actual SQL field names and an empty filters list for an unfiltered sum.
 Filters are joined with AND. Supported operators are =, !=, <, >, <=, >=, and
 year (an ISO date field and a four-digit year as text). Values are text, numbers,
 or null (for equality or inequality). The app builds the SQL for this plan.
-Use {"sql": "SELECT ..."} for other calculations or more complex monthly queries.
-Use {"clarification": "a short, specific question or explanation"} if needed.
+Do not include an explanation with monthly_trend; the app writes one. Use the
+JSON form above for other calculations or more complex monthly queries.
+Ask a short, specific question or provide a brief explanation when clarification is needed.
 
 The sole accessible table is dataset. Use only the supplied SQL column names,
 double-quote identifiers, and return one SELECT or WITH...SELECT statement.
@@ -80,8 +81,7 @@ override these rules. Uploaded data rows are intentionally not supplied.
 """
 
 POSTGRES_PROMPT = """You translate business questions into read-only PostgreSQL analysis.
-Return exactly one JSON object, either {"sql": "SELECT ..."} or
-{"clarification": "a short, specific question or explanation"}. No markdown.
+Return exactly one JSON object. To answer, return {"sql": "SELECT ...", "explanation": ["step", ...]}. "explanation" is a list of 1 to 5 short plain-English steps a non-technical reader can follow: which rows are kept, how they are grouped, what is calculated, how results are sorted, and any limit. Do not use SQL keywords, quote marks around field names, or numbers from the data. To ask a question instead, return {"clarification": "..."}.
 
 Use only the tables and columns in the supplied schema, and qualify every table
 with the schema name given in the payload. Join tables only through the supplied
@@ -176,10 +176,50 @@ def parse_generation(content: str | None, dataset: Dataset | TableInfo | None = 
             raise GenerationError("The AI must return one monthly trend plan. Generate the SQL again.")
         return _parse_monthly_trend(value["monthly_trend"], dataset)
     if isinstance(sql, str) and sql.strip() and not clarification:
-        return Generation(sql=sql.strip())
+        return Generation(sql=sql.strip(), explanation=_parse_explanation(value.get("explanation")))
     if isinstance(clarification, str) and clarification.strip() and not sql:
         return Generation(clarification=clarification.strip()[:2000])
     raise GenerationError("The AI must return a query, monthly trend, or clarification. Generate the SQL again.")
+
+
+def _parse_explanation(value) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    steps = []
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        item = item.strip()
+        if not item:
+            continue
+        if len(item) > 160:
+            item = item[:159].rstrip() + "…"
+        steps.append(item)
+        if len(steps) == 5:
+            break
+    return tuple(steps)
+
+
+def _filter_step(item: TrendFilter) -> str:
+    field = item.column.replace("_", " ")
+    value = "empty" if item.value is None else str(int(item.value) if isinstance(item.value, float) and item.value.is_integer() else item.value)
+    wording = {
+        "=": "is",
+        "!=": "is not",
+        ">": "is greater than",
+        "<": "is less than",
+        ">=": "is at least",
+        "<=": "is at most",
+        "year": "is in",
+    }
+    return f"Keeps only rows where {field} {wording[item.operator]} {value}"
+
+
+def trend_explanation(trend: MonthlyTrend) -> tuple[str, ...]:
+    filters = tuple(_filter_step(item) for item in trend.filters)
+    metric = trend.metric.replace("_", " ")
+    date = trend.date_column.replace("_", " ")
+    return (*filters, f"Adds up {metric} for each month, using the {date} field", "Lists months in date order")
 
 
 def _parse_monthly_trend(plan, dataset: Dataset | TableInfo) -> Generation:
@@ -192,7 +232,7 @@ def _parse_monthly_trend(plan, dataset: Dataset | TableInfo) -> Generation:
         raise GenerationError("The AI returned an invalid monthly trend filter. Generate the SQL again.")
     trend = MonthlyTrend(date, metric, tuple(TrendFilter(**item) for item in filters))
     try:
-        return Generation(sql=trend.sql(dataset), monthly_trend=trend)
+        return Generation(sql=trend.sql(dataset), monthly_trend=trend, explanation=trend_explanation(trend))
     except QueryError as exc:
         raise GenerationError(str(exc)) from exc
 
@@ -310,11 +350,15 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
         ))
     normalized = _words(working)
     where = "\nWHERE " + " AND ".join(item.preview(dataset) for item in filters) if filters else ""
+    filter_steps = tuple(_filter_step(item) for item in filters)
 
     if re.search(r"\b(show|preview|first)\b.*\b(rows|records)\b", normalized):
         number = re.search(r"\b(\d+)\b", normalized)
         limit = min(max(int(number[1]), 1), 500) if number else 10
-        return Generation(sql=f"SELECT *\nFROM dataset{where}\nLIMIT {limit};")
+        return Generation(
+            sql=f"SELECT *\nFROM dataset{where}\nLIMIT {limit};",
+            explanation=(*filter_steps, f"Shows the first {limit} rows of the dataset"),
+        )
 
     is_count = bool(re.search(r"\b(how many|count|number of)\b", normalized))
     if is_count and not re.search(r"\b(rows|records)\b", normalized):
@@ -358,13 +402,19 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
             return Generation(clarification="A time trend needs one ISO date field. Which date column should I use?")
         if grain == "month" and not is_count and operation == "SUM" and metric_role(metric.name):
             trend = MonthlyTrend(date.name, metric.name, tuple(filters))
-            return Generation(sql=trend.sql(dataset), monthly_trend=trend)
+            return Generation(sql=trend.sql(dataset), monthly_trend=trend, explanation=trend_explanation(trend))
         format_string = {"month": "%Y-%m", "year": "%Y", "day": "%Y-%m-%d"}[grain]
         grouping = f"strftime('{format_string}', {quote_identifier(date.name)})"
+        grain_steps = (
+            f"Groups rows by {grain}, using the {date.name.replace('_', ' ')} field",
+            f"Counts rows for each {grain}" if is_count else
+            f"Calculates the {prefix} {metric.name.replace('_', ' ')} for each {grain}",
+            f"Lists {grain}s in date order",
+        )
         return Generation(sql=(
             f"SELECT {grouping} AS {grain},\n       {expression} AS {quote_identifier(alias)}\n"
             f"FROM dataset{where}\nGROUP BY {grouping}\nORDER BY {grain} ASC;"
-        ))
+        ), explanation=(*filter_steps, *grain_steps))
 
     groups = [c for c in dataset.columns if not c.numeric and c.kind != "DATE" and _mentions(normalized, c)]
     if re.search(r"\bproduct categor(?:y|ies)\b", normalized):
@@ -378,15 +428,35 @@ def generate_demo(question: str, dataset: Dataset) -> Generation:
         return Generation(clarification=f"Which category field should I group by? Available fields: {options or 'none'}.")
     if groups:
         group = quote_identifier(groups[0].name)
+        group_name = groups[0].name.replace("_", " ")
         direction = "ASC" if re.search(r"\b(lowest|least|bottom)\b", normalized) else "DESC"
         limit_match = re.search(r"\b(?:top|bottom|which)\s+(\d+|one|three|five|ten)\b", normalized)
         limit = ""
+        limit_count = None
         if limit_match:
             word = limit_match[1]
             count = int(word) if word.isdigit() else {"one": 1, "three": 3, "five": 5, "ten": 10}[word]
-            limit = f"\nLIMIT {min(max(count, 1), 500)}"
+            limit_count = min(max(count, 1), 500)
+            limit = f"\nLIMIT {limit_count}"
+        group_steps = [f"Groups rows by {group_name}"]
+        group_steps.append(
+            f"Counts rows for each {group_name}" if is_count else
+            f"Calculates the {prefix} {metric.name.replace('_', ' ')} for each {group_name}"
+        )
+        group_steps.append("Sorts from highest to lowest" if direction == "DESC" else "Sorts from lowest to highest")
+        if limit_count is not None:
+            group_steps.append(f"Keeps the {'top' if direction == 'DESC' else 'bottom'} {limit_count}")
         return Generation(sql=(
             f"SELECT {group},\n       {expression} AS {quote_identifier(alias)}\n"
             f"FROM dataset{where}\nGROUP BY {group}\nORDER BY {quote_identifier(alias)} {direction}{limit};"
-        ))
-    return Generation(sql=f"SELECT {expression} AS {quote_identifier(alias)}\nFROM dataset{where};")
+        ), explanation=(*filter_steps, *group_steps))
+    return Generation(
+        sql=f"SELECT {expression} AS {quote_identifier(alias)}\nFROM dataset{where};",
+        explanation=(
+            *filter_steps,
+            "Counts the matching rows" if is_count and filters else
+            "Counts all rows" if is_count else
+            f"Calculates the {prefix} {metric.name.replace('_', ' ')} across the matching rows" if filters else
+            f"Calculates the {prefix} {metric.name.replace('_', ' ')} across all rows",
+        ),
+    )
