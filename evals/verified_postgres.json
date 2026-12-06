@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "source": "postgres",
+  "schema": "sales",
+  "identity": {
+    "sql": "SELECT (SELECT count(*) FROM sales.orders) AS orders, (SELECT SUM(revenue) FROM sales.order_items) AS revenue",
+    "expect_row": [
+      24,
+      270200
+    ]
+  },
+  "cases": [
+    {
+      "id": "P01",
+      "question": "What is total revenue by category?",
+      "tags": [
+        "aggregate",
+        "grouping",
+        "join"
+      ],
+      "expect": {
+        "type": "table",
+        "order": "any",
+        "rows": [
+          [
+            "Electronics",
+            109200
+          ],
+          [
+            "Furniture",
+            76500
+          ],
+          [
+            "Office Supplies",
+            49300
+          ],
+          [
+            "Accessories",
+            35200
+          ]
+        ]
+      },
+      "reference_sql": "SELECT c.name AS category, SUM(oi.revenue) AS revenue FROM sales.order_items oi JOIN sales.products p ON p.product_id = oi.product_id JOIN sales.categories c ON c.category_id = p.category_id GROUP BY c.name"
+    },
+    {
+      "id": "P02",
+      "question": "How did total revenue change by month?",
+      "tags": [
+        "trend",
+        "join"
+      ],
+      "expect": {
+        "type": "table",
+        "order": "ordered",
+        "label_format": "month",
+        "rows": [
+          [
+            "2026-01",
+            32600
+          ],
+          [
+            "2026-02",
+            38100
+          ],
+          [
+            "2026-03",
+            43300
+          ],
+          [
+            "2026-04",
+            44500
+          ],
+          [
+            "2026-05",
+            52300
+          ],
+          [
+            "2026-06",
+            59400
+          ]
+        ]
+      },
+      "reference_sql": "SELECT to_char(date_trunc('month', o.order_date), 'YYYY-MM') AS month, SUM(oi.revenue) AS revenue FROM sales.orders o JOIN sales.order_items oi ON oi.order_id = o.order_id GROUP BY 1 ORDER BY 1"
+    },
+    {
+      "id": "P03",
+      "question": "What is total revenue by region?",
+      "tags": [
+        "aggregate",
+        "grouping",
+        "join"
+      ],
+      "expect": {
+        "type": "table",
+        "order": "any",
+        "rows": [
+          [
+            "Central",
+            95300
+          ],
+          [
+            "West",
+            91800
+          ],
+          [
+            "East",
+            83100
+          ]
+        ]
+      },
+      "reference_sql": "SELECT r.name AS region, SUM(oi.revenue) AS revenue FROM sales.orders o JOIN sales.regions r ON r.region_id = o.region_id JOIN sales.order_items oi ON oi.order_id = o.order_id GROUP BY r.name"
+    },
+    {
+      "id": "P04",
+      "question": "What was our profit by category?",
+      "tags": [
+        "calculation",
+        "join"
+      ],
+      "expect": {
+        "type": "table",
+        "order": "any",
+        "rows": [
+          [
+            "Electronics",
+            46560
+          ],
+          [
+            "Furniture",
+            30510
+          ],
+          [
+            "Office Supplies",
+            27115
+          ],
+          [
+            "Accessories",
+            19712
+          ]
+        ]
+      },
+      "reference_sql": "SELECT c.name AS category, SUM(oi.revenue - oi.units * p.unit_cost) AS profit FROM sales.order_items oi JOIN sales.products p ON p.product_id = oi.product_id JOIN sales.categories c ON c.category_id = p.category_id GROUP BY c.name"
+    },
+    {
+      "id": "P05",
+      "question": "What are total units by product?",
+      "tags": [
+        "aggregate",
+        "grouping",
+        "join"
+      ],
+      "expect": {
+        "type": "table",
+        "order": "any",
+        "rows": [
+          [
+            "Notebook set",
+            2465
+          ],
+          [
+            "USB-C hub",
+            704
+          ],
+          [
+            "Studio monitor",
+            348
+          ],
+          [
+            "Workstation desk",
+            219
+          ]
+        ]
+      },
+      "reference_sql": "SELECT p.name AS product, SUM(oi.units) AS units FROM sales.order_items oi JOIN sales.products p ON p.product_id = oi.product_id GROUP BY p.name"
+    },
+    {
+      "id": "P06",
+      "question": "What is the total revenue?",
+      "tags": [
+        "aggregate"
+      ],
+      "expect": {
+        "type": "scalar",
+        "value": 270200
+      },
+      "reference_sql": "SELECT SUM(revenue) AS revenue FROM sales.order_items"
+    }
+  ]
+}

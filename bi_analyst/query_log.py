@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS query_log (
 CREATE INDEX IF NOT EXISTS query_log_created ON query_log (created_at);
 PRAGMA user_version = 1;
 """
+_FEEDBACK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS query_feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT    NOT NULL,
+    run_id      INTEGER NOT NULL,
+    rating      TEXT    NOT NULL CHECK (rating IN ('up', 'down')),
+    session_id  TEXT    NOT NULL
+);
+"""
 _COLUMNS = (
     "id", "created_at", "origin", "event", "session_id", "source_key", "fingerprint", "dataset_name",
     "question", "mode", "model", "outcome", "stage", "sql", "clarification", "monthly_trend", "error",
@@ -156,6 +165,7 @@ class QueryLog:
             connection.row_factory = sqlite3.Row
             if connection.execute("PRAGMA user_version").fetchone()[0] == 0:
                 connection.executescript(_SCHEMA)
+            connection.executescript(_FEEDBACK_SCHEMA)
             yield connection
 
     def record(self, entry: LogEntry) -> int | None:
@@ -171,7 +181,9 @@ class QueryLog:
         try:
             with self._connection() as connection:
                 entry_id = connection.execute(_INSERT, values).lastrowid
-                connection.execute("DELETE FROM query_log WHERE id <= ?", (entry_id - self.max_events,))
+                cutoff = entry_id - self.max_events
+                connection.execute("DELETE FROM query_log WHERE id <= ?", (cutoff,))
+                connection.execute("DELETE FROM query_feedback WHERE run_id <= ?", (cutoff,))
             return entry_id
         except (sqlite3.Error, OSError):
             self._mark_unavailable()
@@ -212,8 +224,49 @@ class QueryLog:
             return 0
         try:
             with self._connection() as connection:
+                connection.execute("DELETE FROM query_feedback")
                 deleted = connection.execute("DELETE FROM query_log").rowcount
             return deleted
         except (sqlite3.Error, OSError):
             self._mark_unavailable()
             return 0
+
+    def record_feedback(self, run_id: int, rating: str, session_id: str) -> int | None:
+        if rating not in ("up", "down"):
+            raise ValueError("Feedback rating must be 'up' or 'down'.")
+        if not self.enabled or not self.available:
+            return None
+        created_at = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        try:
+            with self._connection() as connection:
+                cursor = connection.execute(
+                    "INSERT INTO query_feedback (created_at, run_id, rating, session_id) VALUES (?, ?, ?, ?)",
+                    (created_at, run_id, rating, session_id),
+                )
+                return cursor.lastrowid
+        except (sqlite3.Error, OSError):
+            self._mark_unavailable()
+            return None
+
+    def feedback_for(self, run_ids: list[int]) -> dict[int, str]:
+        if not self.enabled or not self.available or not run_ids:
+            return {}
+        feedback = {}
+        try:
+            with self._connection() as connection:
+                # Keep batches below SQLite's parameter limit for larger panels.
+                unique_ids = list(dict.fromkeys(run_ids))
+                for start in range(0, len(unique_ids), 900):
+                    batch = unique_ids[start:start + 900]
+                    placeholders = ",".join("?" for _ in batch)
+                    rows = connection.execute(
+                        f"SELECT run_id, rating FROM query_feedback "
+                        f"WHERE run_id IN ({placeholders}) ORDER BY id DESC",
+                        batch,
+                    ).fetchall()
+                    for row in rows:
+                        feedback.setdefault(row["run_id"], row["rating"])
+            return feedback
+        except (sqlite3.Error, OSError):
+            self._mark_unavailable()
+            return {}

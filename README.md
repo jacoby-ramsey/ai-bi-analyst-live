@@ -54,7 +54,15 @@ Connected AI receives the question and schema metadata (table and column names, 
 
 ## Query log
 
-The optional local query log records questions, generated SQL, outcomes, and timings in a separate SQLite file. It does not store API keys or result rows. Disable it with `BI_QUERY_LOG=off`; set `BI_QUERY_LOG_PATH` to choose its location.
+The optional local query log records questions, generated SQL, outcomes, timings, and answer feedback in a separate SQLite file. It does not store API keys or result rows. Disable it with `BI_QUERY_LOG=off`; set `BI_QUERY_LOG_PATH` to choose its location.
+
+## Verified answers and feedback
+
+The green **Verified** badge means the displayed result matches a hand-checked answer. A mismatch warning gives the first difference so you can inspect the steps and SQL. Suggestions show verified questions for the sample CSVs and the Postgres demo; other CSVs keep the automatic suggestions.
+
+Use **Helpful** or **Not right** under an answer to record feedback in the query log. After **Helpful**, you can save the result as a confirmed answer. The next matching question and data identity gets a **Confirmed by you** badge; a different result is flagged, and you can remove the saved answer. Feedback buttons remain available when logging is off, but ratings are not recorded.
+
+Confirmed answers are stored in `data/confirmed_answers.json` by default. Set `BI_CONFIRMED_ANSWERS_PATH` to choose another file. To add a verified CSV question, add a table or scalar case with `reference_sql` to `evals/cases.json` as part of the evaluation process. For the Postgres demo, add a case with `reference_sql` to `evals/verified_postgres.json`.
 
 ## Evaluation
 
@@ -73,10 +81,9 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Tests mock AI requests. The optional real-Postgres integration tests are marked `postgres`; setup and invocation details are in the [Postgres specification](docs/specs/postgres_connection_spec.md).
+Tests mock AI requests. The optional real-Postgres integration tests are marked `postgres`; see [Development notes](docs/development.md#running-the-postgres-integration-tests) for setup and invocation.
 
 ## Specifications
 
 - [Application specification](docs/specs/AI_BI_Analyst_Spec.md)
-- [Postgres connection specification](docs/specs/postgres_connection_spec.md)
 - [Development notes](docs/development.md)

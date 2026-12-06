@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import psycopg
 from psycopg import sql as pg_sql
@@ -7,6 +8,7 @@ import pytest
 from bi_analyst.sources.postgres_source import PostgresSource
 from bi_analyst.sources import SourceError
 from bi_analyst.storage import QueryError
+from bi_analyst.verification import check_verified, load_verified_cases
 
 
 pytestmark = [
@@ -70,6 +72,27 @@ def test_postgres_known_answers_match_seeded_database():
     for statement, expected in answers:
         result = source.run(statement, snapshot.fingerprint)
         assert list(result.frame.itertuples(index=False, name=None)) == expected
+
+
+def test_postgres_verified_answer_key_matches_seeded_database():
+    root = Path(__file__).resolve().parents[1]
+    cases = load_verified_cases(
+        root / "evals" / "cases.json",
+        root / "evals" / "verified_postgres.json",
+        root / "sample_data",
+    )
+    postgres_cases = [case for case in cases if case.source == "postgres"]
+    source = make_source()
+    snapshot = source.refresh()
+    identity_sql = postgres_cases[0]._identity_sql
+    identity_expected = postgres_cases[0]._identity_expect_row
+
+    identity_result = source.run(identity_sql, snapshot.fingerprint)
+    assert len(identity_result.frame) == 1
+    assert tuple(identity_result.frame.iloc[0].tolist()) == identity_expected
+    for case in postgres_cases:
+        result = source.run(case.reference_sql, snapshot.fingerprint)
+        assert check_verified(case, result.frame) == (True, None)
 
 
 @pytest.mark.parametrize("statement", [
