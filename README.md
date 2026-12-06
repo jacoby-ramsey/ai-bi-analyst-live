@@ -1,6 +1,8 @@
 # AI BI Analyst
 
-AI BI Analyst turns CSVs and optional PostgreSQL data into answers to business questions. Ask in plain English; get the answer, chart, and SQL to prove it. Review the SQL before running it, then inspect the result in a Streamlit app.
+AI BI Analyst turns CSVs and optional PostgreSQL data into answers to business questions. Ask in plain English and review the plan and SQL before running it. Results appear in an answer-first card with a chart and table; expand **How this was answered** to inspect the steps, tables used, and SQL, or download the displayed rows as CSV.
+
+The app follows your system's light or dark setting. Switch themes from Streamlit's **⋮** menu.
 
 <!-- TODO: add a screenshot or GIF here -->
 
@@ -16,7 +18,7 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit, keep **Demo mode** selected, and click **Load sample sales**. Ask a question, click **Generate SQL**, review the query, then click **Run Query**.
+Open the local URL printed by Streamlit, keep **Demo mode** selected, and click **Load sample sales**. Ask a question, click **Generate SQL**, review the plan and SQL, then click **Run Query**.
 
 ## Connected AI
 

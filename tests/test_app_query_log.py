@@ -189,7 +189,7 @@ def test_panel_lists_inspects_downloads_and_clears_entries(monkeypatch, tmp_path
         for item in query_log_panel(app)
         if item.type in ("caption", "markdown", "text")
     )
-    download, = app.get("download_button")
+    download, = [item for item in app.get("download_button") if item.proto.id.endswith("-query_log_download")]
     assert download.proto.label == "Download log (CSV)"
     assert download.proto.id.endswith("-query_log_download")
 

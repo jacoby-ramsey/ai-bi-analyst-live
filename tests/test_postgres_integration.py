@@ -92,11 +92,12 @@ def test_postgres_plan_check_rejects_unsafe_queries(statement):
 def test_postgres_plan_check_accepts_join_and_safe_cte_name():
     source = make_source()
     snapshot = source.refresh()
-    source.validate(
+    tables = source.validate(
         "SELECT oi.order_id FROM sales.order_items oi "
         "JOIN sales.products p USING (product_id) JOIN sales.categories c USING (category_id)",
         snapshot.fingerprint,
     )
+    assert tables == ("sales.categories", "sales.order_items", "sales.products")
     source.validate(
         "WITH employee_salaries AS (SELECT category_id FROM sales.categories) "
         "SELECT count(*) FROM employee_salaries",

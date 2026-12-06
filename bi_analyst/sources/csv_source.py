@@ -66,8 +66,9 @@ class CsvSqliteSource:
         self._snapshot = snapshot
         return snapshot
 
-    def validate(self, sql: str, fingerprint: str) -> None:
+    def validate(self, sql: str, fingerprint: str) -> tuple[str, ...]:
         self.store.validate_query(sql, fingerprint)
+        return ("dataset",)
 
     def run(
         self, sql: str, fingerprint: str, *, row_limit: int = RESULT_ROW_LIMIT,

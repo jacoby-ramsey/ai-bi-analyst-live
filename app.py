@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import os
+import re
 import time
 import uuid
 from dataclasses import replace
@@ -85,7 +86,7 @@ def _safe_postgres_timeout(value: str) -> float:
 def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
-        "generation_log_id",
+        "generation_log_id", "generated_explanation", "tables_used",
     ):
         st.session_state.pop(key, None)
     clear_investigation()
@@ -121,6 +122,14 @@ def heading(eyebrow: str, title: str, description: str, anchor: str) -> None:
     )
 
 
+def tables_used_display(tables: tuple[str, ...]) -> str:
+    if not tables:
+        return ""
+    if source.key == "csv" and dataset:
+        return dataset.filename
+    return ", ".join(tables)
+
+
 def draw_chart(frame: pd.DataFrame, spec) -> None:
     plot = frame.copy()
     plot[spec.category] = plot[spec.category].map(lambda value: "(missing)" if pd.isna(value) else str(value))
@@ -131,19 +140,19 @@ def draw_chart(frame: pd.DataFrame, spec) -> None:
     ]
     base = alt.Chart(plot)
     if spec.kind == "bar":
-        chart = base.mark_bar(color="#147D70", cornerRadiusEnd=4, size=28).encode(
-            x=alt.X(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s", gridColor="#E9EEF0")),
+        chart = base.mark_bar(cornerRadiusEnd=4, size=28).encode(
+            x=alt.X(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s")),
             y=alt.Y(f"{category}:N", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelLimit=160)),
             tooltip=tooltips,
         ).properties(height=max(230, min(len(plot) * 42, 650)))
     else:
-        chart = base.mark_line(color="#147D70", strokeWidth=3, point=alt.OverlayMarkDef(filled=True, size=60)).encode(
+        chart = base.mark_line(strokeWidth=3, point=alt.OverlayMarkDef(filled=True, size=60)).encode(
             x=alt.X(f"{category}:O", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelAngle=-35, labelOverlap=True)),
-            y=alt.Y(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s", gridColor="#E9EEF0")),
+            y=alt.Y(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s")),
             tooltip=tooltips,
         ).properties(height=280)
     chart = chart.configure_view(strokeWidth=0).configure_axis(
-        labelFontSize=13, titleFontSize=13, labelColor="#53676F", titleColor="#53676F", domain=False, ticks=False,
+        labelFontSize=13, titleFontSize=13, domain=False, ticks=False,
     )
     st.altair_chart(chart, width="stretch", theme=None)
 
@@ -565,9 +574,11 @@ with st.container(border=True, key="analysis_panel"):
                     generated = generate_with_llm(question, snapshot, replace(settings, model=model))
                 if generated.sql:
                     stage = "validation"
-                    source.validate(generated.sql, snapshot.fingerprint)
+                    tables = source.validate(generated.sql, snapshot.fingerprint) or ()
                     st.session_state["generated_sql"] = generated.sql
                     st.session_state["generated_trend"] = generated.monthly_trend
+                    st.session_state["generated_explanation"] = generated.explanation
+                    st.session_state["tables_used"] = tables
                     st.session_state["query_signature"] = signature
                 else:
                     st.session_state["clarification"] = generated.clarification
@@ -597,15 +608,12 @@ with st.container(border=True, key="analysis_panel"):
         st.error(st.session_state.analysis_error)
 
     sql = st.session_state.get("generated_sql")
-    if sql:
-        st.markdown('<div class="sql-heading"><h3>SQL preview</h3><span>READY FOR REVIEW</span></div>', unsafe_allow_html=True)
-        st.code(sql, language="sql")
-        st.caption("Generated with demo rules" if mode == "Demo mode" else f"Generated with {model} · Schema and question only")
-    else:
+    if not sql:
         st.markdown(
             '<div class="sql-placeholder"><span>SQL PREVIEW</span>'
             '<p>Your query will appear here before anything runs.</p></div>', unsafe_allow_html=True,
         )
+    plan_placeholder = st.container() if sql else None
     run_column, limit_column = st.columns([1, 3])
     with run_column:
         run = st.button("Run Query", key="run_query", type="primary" if sql else "secondary", disabled=not sql, width="stretch")
@@ -640,42 +648,99 @@ with st.container(border=True, key="analysis_panel"):
                 event="run", outcome="ok", sql=sql, row_count=len(result.frame), truncated=result.truncated,
                 duration_ms=result.elapsed_ms, generation_id=generation_id,
             )
+    if plan_placeholder is not None:
+        with plan_placeholder:
+            if st.session_state.get("query_result") is not None:
+                st.caption("✓ This plan ran. Its steps and SQL are under How this was answered, in the results below.")
+            else:
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    st.markdown("#### Review the plan")
+                    st.badge("Ready for review", color="blue")
+                explanation = st.session_state.get("generated_explanation") or ()
+                if explanation:
+                    st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(explanation, start=1)))
+                else:
+                    st.caption("No plain-English steps were provided for this query.")
+                display = tables_used_display(st.session_state.get("tables_used") or ())
+                if display:
+                    st.caption(f"Tables used: {display}")
+                st.code(sql, language="sql")
+                st.caption("Generated with demo rules" if mode == "Demo mode" else f"Generated with {model} · Schema and question only")
 
 result = st.session_state.get("query_result")
 if result is not None:
     context = st.session_state.get("investigation_context")
-    heading("THE FINDING", "Results", "One result, from KPI cards to chart to takeaway.", "results")
+    question_text = st.session_state.get("question", "").strip()
+    heading("THE ANSWER", "Results", "The answer first, with how it was found underneath.", "results")
     with st.container(border=True, key="results_panel"):
+        st.subheader(question_text, anchor=False)
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.badge("Read-only", icon=":material/lock:", color="green")
+            if mode == "Demo mode":
+                st.badge("Demo rules", color="gray")
+            else:
+                st.badge(f"AI · {model}", icon=":material/auto_awesome:", color="blue")
+            if source.key == "csv":
+                st.badge(f"CSV · {dataset.filename}", color="gray")
+            else:
+                st.badge(f"PostgreSQL · {snapshot.default_schema}", color="gray")
+            if result.truncated:
+                st.badge(f"First {result.row_limit} rows", icon=":material/warning:", color="orange")
+
         chart = choose_chart(result.frame)
         kpis = build_kpis(result, chart)
-        if kpis:
-            st.markdown('<div class="kpi-heading">AT A GLANCE</div>', unsafe_allow_html=True)
-            draw_kpis(kpis)
         st.markdown(
             f'<div class="takeaway"><span class="eyebrow">KEY TAKEAWAY</span>'
             f'<p>{html.escape(takeaway(result, chart))}</p></div>', unsafe_allow_html=True,
         )
         if result.truncated:
             st.warning(f"Showing the first {result.row_limit} rows. KPI cards, the chart, and takeaway describe only these displayed rows. Add a filter or a LIMIT to narrow your question.")
-        st.caption(f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · {result.elapsed_ms:,.1f} ms · {source.execution_label}")
+        if kpis:
+            st.markdown('<div class="kpi-heading">AT A GLANCE</div>', unsafe_allow_html=True)
+            draw_kpis(kpis)
         if result.frame.empty:
             st.info("No matching rows. Change your question or filters and generate a new query.")
         elif chart:
-            chart_column, table_column = st.columns([1.4, 1], gap="large")
-            with chart_column:
+            chart_tab, table_tab = st.tabs(["Chart", "Table"])
+            with chart_tab:
                 st.markdown(f"**{readable(chart.metric).capitalize()} by {readable(chart.category)}**")
                 draw_chart(result.frame, chart)
-                if context:
-                    investigation_button()
-            with table_column:
-                st.markdown("**Query results**")
+            with table_tab:
                 st.dataframe(result.frame, hide_index=True, width="stretch")
         else:
             st.dataframe(result.frame, hide_index=True, width="stretch")
-            if context:
-                investigation_button()
-        if context and dataset:
-            show_investigation(source, dataset, context)
+        if context:
+            investigation_button()
+
+        slug = re.sub(r"[^a-z0-9]+", "-", question_text.lower()).strip("-")[:60] or "results"
+        st.download_button(
+            "Download CSV", data=result.frame.to_csv(index=False).encode("utf-8"),
+            file_name=f"{slug}.csv", mime="text/csv", key="results_download",
+            icon=":material/download:",
+        )
+        st.caption("Downloads the rows shown above.")
+
+        with st.expander("How this was answered", expanded=False):
+            st.markdown("**Steps**")
+            explanation = st.session_state.get("generated_explanation") or ()
+            if explanation:
+                st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(explanation, start=1)))
+            else:
+                st.caption("No plain-English steps were provided for this query.")
+            display = tables_used_display(st.session_state.get("tables_used") or ())
+            if display:
+                st.markdown("**Tables used**")
+                st.caption(display)
+            st.markdown("**Generated by**")
+            generated_by = "Demo rules (no API calls)" if mode == "Demo mode" else f"{model} · only the question and schema were sent"
+            st.caption(generated_by)
+            st.code(st.session_state.get("generated_sql", ""), language="sql")
+            st.caption(
+                f"{len(result.frame):,} {'rows' if len(result.frame) != 1 else 'row'} returned · "
+                f"{result.elapsed_ms:,.1f} ms · {source.execution_label}"
+            )
+    if context and dataset:
+        show_investigation(source, dataset, context)
 
 if query_log.enabled:
     show_query_log(query_log)

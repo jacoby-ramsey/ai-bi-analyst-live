@@ -1,9 +1,38 @@
 [theme]
+font = "sans-serif"
+baseRadius = "0.5rem"
+
+[theme.light]
 primaryColor = "#147D70"
 backgroundColor = "#F5F7F9"
-secondaryBackgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EAF1F3"
 textColor = "#142B33"
-font = "sans serif"
+linkColor = "#147D70"
+borderColor = "#DCE5E9"
+chartCategoricalColors = ["#147D70", "#3A7BC8", "#D08A2E", "#8A5BB4", "#C2504B", "#5E8C31"]
+
+[theme.light.sidebar]
+backgroundColor = "#122F38"
+secondaryBackgroundColor = "#1C3C46"
+textColor = "#DCEBEE"
+primaryColor = "#A9E0C3"
+borderColor = "#34515B"
+
+[theme.dark]
+primaryColor = "#3FB59E"
+backgroundColor = "#0E1A1F"
+secondaryBackgroundColor = "#16272E"
+textColor = "#E3ECEF"
+linkColor = "#6FD3BF"
+borderColor = "#2A3F47"
+chartCategoricalColors = ["#3FB59E", "#6AA9E8", "#F0A94F", "#B48AE0", "#E77C76", "#8DBF5A"]
+
+[theme.dark.sidebar]
+backgroundColor = "#0A1418"
+secondaryBackgroundColor = "#13242A"
+textColor = "#C9DADF"
+primaryColor = "#A9E0C3"
+borderColor = "#22363D"
 
 [server]
 address = "127.0.0.1"
