@@ -230,3 +230,58 @@ def test_default_log_is_isolated_from_the_dataset_database(monkeypatch, tmp_path
 
     source.import_csv(b"category,revenue\nGames,20\n", "replacement.csv")
     assert log.get(entry_id).fingerprint == dataset.dataset_id
+
+
+def test_feedback_round_trip_latest_rating_and_validation(tmp_path):
+    log = QueryLog(tmp_path / "log.sqlite3")
+    run_id = log.record(log_entry(event="run", outcome="ok"))
+
+    first_id = log.record_feedback(run_id, "up", "session-1")
+    assert first_id == 1
+    assert log.feedback_for([run_id]) == {run_id: "up"}
+    assert log.record_feedback(run_id, "down", "session-2") == 2
+    assert log.feedback_for([run_id, run_id + 10]) == {run_id: "down"}
+    with pytest.raises(ValueError, match="rating"):
+        log.record_feedback(run_id, "maybe", "session-3")
+    assert log.available
+
+
+def test_feedback_clear_pruning_and_legacy_log_migration(tmp_path):
+    path = tmp_path / "log.sqlite3"
+    log = QueryLog(path, max_events=2)
+    first = log.record(log_entry(event="run", outcome="ok"))
+    second = log.record(log_entry(event="run", outcome="ok"))
+    log.record_feedback(first, "up", "session")
+    log.record_feedback(second, "down", "session")
+    third = log.record(log_entry(event="run", outcome="ok"))
+    assert log.feedback_for([first, second, third]) == {second: "down"}
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_feedback")
+        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+    migrated = QueryLog(path)
+    assert migrated.feedback_for([second]) == {}
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='query_feedback'",
+        ).fetchone() == ("query_feedback",)
+        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+
+    migrated.record_feedback(second, "up", "session")
+    assert migrated.clear() == 2
+    assert migrated.feedback_for([second]) == {}
+
+
+def test_feedback_disabled_and_storage_failure_are_silent(tmp_path):
+    disabled_path = tmp_path / "disabled" / "log.sqlite3"
+    disabled = QueryLog(disabled_path, enabled=False)
+    assert disabled.record_feedback(1, "up", "session") is None
+    assert disabled.feedback_for([1]) == {}
+    assert not disabled_path.parent.exists()
+
+    broken_path = tmp_path / "directory.sqlite3"
+    broken_path.mkdir()
+    broken = QueryLog(broken_path)
+    assert broken.record_feedback(1, "up", "session") is None
+    assert broken.feedback_for([1]) == {}
+    assert not broken.available

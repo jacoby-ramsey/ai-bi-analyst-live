@@ -30,6 +30,14 @@ from bi_analyst.query_log import LogEntry, QueryLog
 from bi_analyst.sources import CsvSqliteSource, SourceError
 from bi_analyst.sources.postgres_source import PostgresSource
 from bi_analyst.storage import RESULT_ROW_LIMIT, ImportError as CSVImportError, QueryError
+from bi_analyst.verification import (
+    ConfirmedAnswers,
+    applicable_cases,
+    answer_identity,
+    check_answer,
+    load_verified_cases,
+    verified_suggestions,
+)
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
@@ -39,6 +47,15 @@ st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_i
 @st.cache_resource(show_spinner=False)
 def _postgres_source(url: str, schema: str, label: str, timeout: str) -> PostgresSource:
     return PostgresSource(url, schema, label=label or None, timeout_seconds=timeout)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_verified_cases(cases_mtime_ns: int, postgres_mtime_ns: int):
+    return load_verified_cases(
+        ROOT / "evals" / "cases.json",
+        ROOT / "evals" / "verified_postgres.json",
+        ROOT / "sample_data",
+    )
 
 
 class _UnavailablePostgresSource:
@@ -86,7 +103,8 @@ def _safe_postgres_timeout(value: str) -> float:
 def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
-        "generation_log_id", "generated_explanation", "tables_used",
+        "generation_log_id", "generated_explanation", "tables_used", "run_log_id", "answer_feedback",
+        "confirmed_saved",
     ):
         st.session_state.pop(key, None)
     clear_investigation()
@@ -187,6 +205,7 @@ def show_query_log(log: QueryLog) -> None:
 
     entries = log.recent(50) if count else []
     csv_bytes = log.to_csv_bytes() if entries else b""
+    feedback = log.feedback_for([entry.id for entry in entries if entry.event == "run"])
     with panel:
         if not log.available:
             st.warning(log.last_error)
@@ -234,6 +253,9 @@ def show_query_log(log: QueryLog) -> None:
             st.text(entry.clarification)
         if entry.error:
             st.text(entry.error)
+        if entry.event == "run" and entry.id in feedback:
+            rating = "Helpful" if feedback[entry.id] == "up" else "Not right"
+            st.caption(f"Feedback: {rating}")
         if entry.event == "run" and entry.generation_id is not None:
             st.caption(f"From generation #{entry.generation_id}")
 
@@ -248,12 +270,29 @@ def show_query_log(log: QueryLog) -> None:
 
 apply_styles()
 settings = LLMSettings.from_environment()
+database_path = os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3"))
 try:
-    csv_source = CsvSqliteSource(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+    csv_source = CsvSqliteSource(database_path)
 except SourceError as exc:
     st.error(str(exc))
     st.stop()
-query_log = QueryLog.from_environment(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
+query_log = QueryLog.from_environment(database_path)
+confirmed = ConfirmedAnswers.from_environment(database_path)
+cases_path = ROOT / "evals" / "cases.json"
+postgres_cases_path = ROOT / "evals" / "verified_postgres.json"
+try:
+    verified_case_files_key = (
+        cases_path.stat().st_mtime_ns,
+        postgres_cases_path.stat().st_mtime_ns,
+    )
+    verified_cases = _cached_verified_cases(
+        *verified_case_files_key,
+    )
+    verified_cases_load_failed = False
+except Exception:
+    verified_cases = []
+    verified_case_files_key = None
+    verified_cases_load_failed = True
 st.session_state.setdefault("log_session_id", uuid.uuid4().hex)
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("upload_epoch", 0)
@@ -297,6 +336,19 @@ else:
 dataset = source.dataset if source.key == "csv" else None
 snapshot = source.snapshot()
 fingerprint = snapshot.fingerprint if snapshot else None
+
+verified_cases_key = (source.key, fingerprint)
+case_files_changed = st.session_state.get("verified_cases_files_key") != verified_case_files_key
+if verified_cases_load_failed or case_files_changed or st.session_state.get("verified_cases_key") != verified_cases_key:
+    try:
+        st.session_state["verified_cases"] = [] if verified_cases_load_failed else applicable_cases(
+            verified_cases, source, dataset, snapshot, ROOT / "sample_data",
+        )
+    except Exception:
+        st.session_state["verified_cases"] = []
+    st.session_state["verified_cases_key"] = verified_cases_key
+    st.session_state["verified_cases_files_key"] = verified_case_files_key
+applicable = st.session_state.get("verified_cases", [])
 
 active_source_fingerprint = (source.key, fingerprint)
 if st.session_state.get("active_source_fingerprint") != active_source_fingerprint:
@@ -537,9 +589,15 @@ else:
 
 heading("ASK & EXPLORE", "Analysis", "A plain-English question, with the query behind every answer.", "analysis")
 with st.container(border=True, key="analysis_panel"):
-    if dataset:
+    if applicable:
+        suggestions = verified_suggestions(applicable)
+        st.markdown('<div class="suggestion-label">VERIFIED QUESTIONS</div>', unsafe_allow_html=True)
+    elif dataset:
         suggestions = suggested_questions(dataset)
         st.markdown('<div class="suggestion-label">NEED A STARTING POINT?</div>', unsafe_allow_html=True)
+    else:
+        suggestions = []
+    if suggestions:
         with st.container(key="question_suggestions"):
             suggestion_columns = st.columns(len(suggestions))
             for index, (column, question) in enumerate(zip(suggestion_columns, suggestions)):
@@ -625,6 +683,9 @@ with st.container(border=True, key="analysis_panel"):
     if run and sql and snapshot is not None:
         st.session_state.pop("query_result", None)
         st.session_state.pop("analysis_error", None)
+        st.session_state.pop("run_log_id", None)
+        st.session_state.pop("answer_feedback", None)
+        st.session_state.pop("confirmed_saved", None)
         clear_investigation()
         generation_id = st.session_state.get("generation_log_id")
         started = time.perf_counter()
@@ -644,7 +705,7 @@ with st.container(border=True, key="analysis_panel"):
                 duration_ms=(time.perf_counter() - started) * 1000, generation_id=generation_id,
             )
         else:
-            log_entry(
+            st.session_state["run_log_id"] = log_entry(
                 event="run", outcome="ok", sql=sql, row_count=len(result.frame), truncated=result.truncated,
                 duration_ms=result.elapsed_ms, generation_id=generation_id,
             )
@@ -671,6 +732,8 @@ result = st.session_state.get("query_result")
 if result is not None:
     context = st.session_state.get("investigation_context")
     question_text = st.session_state.get("question", "").strip()
+    identity = answer_identity(source, dataset, snapshot)
+    check = check_answer(question_text, result.frame, applicable, confirmed, identity, source.key)
     heading("THE ANSWER", "Results", "The answer first, with how it was found underneath.", "results")
     with st.container(border=True, key="results_panel"):
         st.subheader(question_text, anchor=False)
@@ -686,6 +749,23 @@ if result is not None:
                 st.badge(f"PostgreSQL · {snapshot.default_schema}", color="gray")
             if result.truncated:
                 st.badge(f"First {result.row_limit} rows", icon=":material/warning:", color="orange")
+            if check.verified:
+                st.badge("Verified", icon=":material/verified:", color="green")
+            if check.confirmed_matches:
+                st.badge("Confirmed by you", icon=":material/thumb_up:", color="blue")
+
+        if check.verified_case is not None and not check.verified:
+            reason = check.mismatch_reason or "the returned values differ"
+            st.warning(
+                f"This question has a hand-checked answer, and this result doesn't match it: {reason}. "
+                "Check the steps and SQL under How this was answered."
+            )
+        if check.confirmed is not None and not check.confirmed_matches:
+            saved_date = check.confirmed.get("saved_at", "")[:10]
+            st.warning(
+                f"This answer differs from the one you confirmed on {saved_date}. "
+                "Check the steps and SQL under How this was answered."
+            )
 
         chart = choose_chart(result.frame)
         kpis = build_kpis(result, chart)
@@ -720,6 +800,48 @@ if result is not None:
         )
         st.caption("Downloads the rows shown above.")
 
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.caption("Was this answer right?")
+            if st.button("Helpful", icon=":material/thumb_up:", key="feedback_up"):
+                st.session_state["answer_feedback"] = "up"
+                run_log_id = st.session_state.get("run_log_id")
+                if run_log_id is not None:
+                    query_log.record_feedback(run_log_id, "up", st.session_state["log_session_id"])
+            if st.button("Not right", icon=":material/thumb_down:", key="feedback_down"):
+                st.session_state["answer_feedback"] = "down"
+                run_log_id = st.session_state.get("run_log_id")
+                if run_log_id is not None:
+                    query_log.record_feedback(run_log_id, "down", st.session_state["log_session_id"])
+
+        if st.session_state.get("answer_feedback"):
+            if st.session_state.get("run_log_id") is not None:
+                st.caption("Thanks, recorded.")
+            else:
+                st.caption("Thanks. Feedback isn't recorded because the query log is off.")
+
+        if st.session_state.get("answer_feedback") == "up":
+            if confirmed.available and len(result.frame) > 500:
+                st.caption("Results over 500 rows can't be saved as a confirmed answer.")
+            elif confirmed.available and st.button("Save as confirmed answer", key="save_confirmed"):
+                saved = confirmed.save(
+                    question_text, source.key, identity,
+                    st.session_state.get("generated_sql", ""), result.frame,
+                )
+                if saved is not None:
+                    st.session_state["confirmed_saved"] = saved
+            if st.session_state.get("confirmed_saved"):
+                st.success(
+                    'Saved. Next time you ask this about this data, a matching result is marked "Confirmed by you".'
+                )
+            if not confirmed.available:
+                st.caption(confirmed.last_error)
+
+        confirmed_to_remove = st.session_state.get("confirmed_saved") or check.confirmed
+        if confirmed_to_remove is not None and st.button("Remove confirmed answer", key="remove_confirmed"):
+            confirmed.remove(confirmed_to_remove["id"])
+            st.session_state.pop("confirmed_saved", None)
+            st.rerun()
+
         with st.expander("How this was answered", expanded=False):
             st.markdown("**Steps**")
             explanation = st.session_state.get("generated_explanation") or ()
@@ -727,6 +849,18 @@ if result is not None:
                 st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(explanation, start=1)))
             else:
                 st.caption("No plain-English steps were provided for this query.")
+            checked_against = []
+            if check.verified_case is not None:
+                status = " ✓" if check.verified else ": doesn't match"
+                checked_against.append(f"Hand-checked answer {check.verified_case.id}{status}")
+            if check.confirmed is not None:
+                saved_date = check.confirmed.get("saved_at", "")[:10]
+                status = " ✓" if check.confirmed_matches else ": differs"
+                checked_against.append(f"Your confirmed answer from {saved_date}{status}")
+            if checked_against:
+                st.markdown("**Checked against**")
+                for item in checked_against:
+                    st.caption(item)
             display = tables_used_display(st.session_state.get("tables_used") or ())
             if display:
                 st.markdown("**Tables used**")

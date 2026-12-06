@@ -237,3 +237,17 @@ def test_disabled_logging_hides_panel_and_caption_and_creates_no_file(monkeypatc
     assert not (tmp_path / "query_log.sqlite3").exists()
     assert not any(panel.label.startswith("Query log") for panel in app.expander)
     assert LOG_CAPTION not in [item.value for item in app.sidebar.caption]
+
+
+def test_query_log_inspector_shows_run_feedback_without_changing_columns(monkeypatch, tmp_path, log):
+    app = start_app(monkeypatch, tmp_path)
+    generate_and_run_monthly(app)
+    run, _ = log.recent()
+    log.record_feedback(run.id, "up", run.session_id)
+    log.record_feedback(run.id, "down", run.session_id)
+
+    panel = open_query_log(app)
+    assert panel.dataframe[0].value.columns.tolist() == [
+        "Time", "Event", "Question", "Mode", "Outcome", "Rows", "ms",
+    ]
+    assert "Feedback: Not right" in [item.value for item in panel.caption]
