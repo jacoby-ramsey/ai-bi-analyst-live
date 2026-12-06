@@ -1,10 +1,11 @@
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: bi_demo
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${BI_POSTGRES_ADMIN_PASSWORD:?Set BI_POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${BI_POSTGRES_ADMIN_PASSWORD:-postgres_dev}
     ports:
       - "5433:5432"
     volumes:

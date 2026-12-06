@@ -3,7 +3,7 @@
 **Project:** AI BI Analyst (Streamlit + SQLite prototype)
 **Build-order step:** 4 of 12 in the feature roadmap (roadmap item #10). This spec is self-contained.
 **Baseline:** the code after step 3 (evaluation script), with **187 tests passing** and a Demo-mode evaluation score of **18 / 27**.
-**Companion file:** `postgres_seed.sql`, the demo database. Copy it to `db/postgres_seed.sql` **unchanged**.
+**Companion file:** `db/postgres_seed.sql`, the demo database seed.
 **Audience:** An implementation agent. Follow this document literally. Where it is silent, keep the current behavior.
 
 Every database query, safety check and expected answer in this spec was tested against a real PostgreSQL 16 server loaded with the companion seed file.
@@ -36,7 +36,7 @@ The headline result: the question "What was our profit by category?" gets a clar
 
 **Rules for the implementing agent**
 
-1. All 187 existing tests must pass. The **only** existing test you may change is the assertion in `tests/test_sources.py` that `build_system_prompt("postgresql")` raises `NotImplementedError`. Change it to check `"mysql"` instead, because PostgreSQL now has a prompt. Record that edit in the README's Implementation notes.
+1. All 187 existing tests must pass. The **only** existing test you may change is the assertion in `tests/test_sources.py` that `build_system_prompt("postgresql")` raises `NotImplementedError`. Change it to check `"mysql"` instead, because PostgreSQL now has a prompt. Record that edit in `docs/development.md`.
 2. `python scripts/run_eval.py --mode demo --no-log` must still score 18 / 27.
 3. Never print, log, or copy the API key or the database password into any file other than `.env`, and never show either in the app.
 4. Do not run Connected AI or make real AI API calls. Tests mock the AI.
@@ -97,7 +97,7 @@ Configuration errors (a bad scheme, schema name or timeout) raise `SourceError` 
 
 ### 4.1 Files
 
-- Copy the companion `postgres_seed.sql` to `db/postgres_seed.sql` unchanged. It creates database objects in `bi_demo`, built from `sample_data/retail_sales.csv`: each CSV row is one order with one line item, so totals match the CSV exactly.
+- The companion seed at `db/postgres_seed.sql` creates database objects in `bi_demo`, built from `sample_data/retail_sales.csv`: each CSV row is one order with one line item, so totals match the CSV exactly.
 - Create `docker-compose.yml` in the project root:
 
 ```yaml
@@ -488,7 +488,7 @@ Add `bi_analyst/sources/postgres_source.py`, `db/postgres_seed.sql` and `docker-
 
 Run `pytest -q` after each step; every step must end green.
 
-1. Add `psycopg[binary]` to `requirements.txt`. Copy the seed to `db/postgres_seed.sql`, and create `docker-compose.yml` (§4).
+1. Add `psycopg[binary]` to `requirements.txt` and create `docker-compose.yml` (§4), using the seed at `db/postgres_seed.sql`.
 2. Update `base.py` (§5) and write `postgres_source.py` (§6), plus tests 1–6.
 3. Update `generation.py` (§8), make the one allowed `test_sources.py` edit, and add tests 7–9.
 4. Update `app.py` (§7), plus tests 10–14.

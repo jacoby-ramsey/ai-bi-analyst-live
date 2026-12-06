@@ -316,7 +316,7 @@ with st.sidebar:
     if is_postgres_source:
         st.session_state["mode"] = "Connected AI"
         mode = st.radio(
-            "Generation mode", ["Demo mode", "Connected AI"], index=1, key="mode",
+            "Generation mode", ["Demo mode", "Connected AI"], key="mode",
             label_visibility="collapsed", disabled=True,
         )
         st.caption("Database connections use Connected AI.")
