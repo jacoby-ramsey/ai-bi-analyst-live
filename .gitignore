@@ -1,9 +1,10 @@
 # API key
 .env
+.DS_Store
 
-# Codex runtime state (history, sessions, logs). config.toml is kept.
-.codex-home/*
-!.codex-home/config.toml
+# Codex runtime state and local configuration
+.codex-home/
+run-codex.sh
 
 # App environment, local datasets, and Python tooling
 .venv/
