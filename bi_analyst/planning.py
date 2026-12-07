@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from .generation import Generation, GenerationError, LLMSettings, generate_demo, generate_with_llm, repair_with_llm
+from .generation import (
+    Generation,
+    GenerationError,
+    LLMSettings,
+    PriorTurn,
+    generate_demo,
+    generate_with_llm,
+    repair_with_llm,
+)
 from .sources import SchemaSnapshot
 from .storage import Dataset, QueryError
 
@@ -58,6 +66,7 @@ def _attempt(
     *,
     settings: LLMSettings | None,
     dataset: Dataset | None,
+    context: Sequence[PriorTurn],
     failed_sql: str | None = None,
     error: str | None = None,
     unexpected_errors: bool,
@@ -67,12 +76,12 @@ def _attempt(
     try:
         if failed_sql is None:
             generation = generate_demo(question, dataset) if settings is None else generate_with_llm(
-                question, snapshot, settings,
+                question, snapshot, settings, context=context,
             )
         else:
             assert settings is not None and error is not None
             generation = repair_with_llm(
-                question, snapshot, settings, failed_sql=failed_sql, error=error,
+                question, snapshot, settings, failed_sql=failed_sql, error=error, context=context,
             )
     except GenerationError as exc:
         return PlanAttempt(
@@ -126,9 +135,11 @@ def plan_question(
     allow_repair: bool = True,
     on_repair: Callable[[], None] | None = None,
     unexpected_errors: bool = False,
+    context: Sequence[PriorTurn] = (),
 ) -> Plan:
     first, error = _attempt(
-        question, source, snapshot, settings=settings, dataset=dataset, unexpected_errors=unexpected_errors,
+        question, source, snapshot, settings=settings, dataset=dataset, context=context,
+        unexpected_errors=unexpected_errors,
     )
     if (
         error is None or not error.repairable or not allow_repair or settings is None
@@ -144,6 +155,7 @@ def plan_question(
         snapshot,
         settings=settings,
         dataset=dataset,
+        context=context,
         failed_sql=first.generation.sql,
         error=repair_error_text(error),
         unexpected_errors=unexpected_errors,

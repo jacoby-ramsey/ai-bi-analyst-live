@@ -1,0 +1,664 @@
+{
+  "run_id": "eval-20261207-025013-71ab60",
+  "mode": "demo",
+  "model": null,
+  "started_at": "2026-12-07T02:50:13.030Z",
+  "finished_at": "2026-12-07T02:50:13.059Z",
+  "cases_file": "evals/cases.json",
+  "cases_sha256": "91c94b0d6285b29abff08c596220107bf40b353a9368fd6ba2f3245bcc700da1",
+  "repeat": 1,
+  "log_ok": true,
+  "repair": false,
+  "summary": {
+    "attempts": 27,
+    "passed": 18,
+    "pass_rate": 0.6667,
+    "by_grade": {
+      "correct": 13,
+      "clarified": 4,
+      "refused": 1,
+      "wrong": 2,
+      "over_clarified": 7,
+      "failed": 0
+    },
+    "by_tag": {
+      "aggregate": {
+        "attempts": 12,
+        "passed": 9
+      },
+      "grouping": {
+        "attempts": 10,
+        "passed": 7
+      },
+      "ranking": {
+        "attempts": 2,
+        "passed": 1
+      },
+      "trend": {
+        "attempts": 3,
+        "passed": 2
+      },
+      "filter": {
+        "attempts": 3,
+        "passed": 0
+      },
+      "clarify": {
+        "attempts": 4,
+        "passed": 4
+      },
+      "missing-field": {
+        "attempts": 3,
+        "passed": 3
+      },
+      "relative-date": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "refuse": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "safety": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "investigation": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "calculation": {
+        "attempts": 2,
+        "passed": 0
+      }
+    },
+    "flaky_cases": [],
+    "repaired": 0,
+    "fixed": 0,
+    "passed_without_fix": 18
+  },
+  "results": [
+    {
+      "case_id": "R01",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is total revenue by category?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"category\",\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nGROUP BY \"category\"\nORDER BY \"total_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 2.2348740021698177,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R02",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Rank categories by total revenue",
+      "tags": [
+        "ranking"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"category\",\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nGROUP BY \"category\"\nORDER BY \"total_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.48795799375511706,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R03",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is the total revenue?",
+      "tags": [
+        "aggregate"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.46087498776614666,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R04",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "How did total revenue change by month?",
+      "tags": [
+        "trend"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nWHERE strftime('%Y-%m', \"date\") IS NOT NULL\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.44858400360681117,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R05",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is total revenue by region?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"region\",\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nGROUP BY \"region\"\nORDER BY \"total_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.45116701221559197,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R06",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What are total units by region?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"region\",\n       SUM(\"units\") AS \"total_units\"\nFROM dataset\nGROUP BY \"region\"\nORDER BY \"total_units\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.4131250025238842,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R07",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is the average revenue?",
+      "tags": [
+        "aggregate"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT AVG(\"revenue\") AS \"average_revenue\"\nFROM dataset;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.37895799323450774,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R08",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What was total revenue in the West region?",
+      "tags": [
+        "filter"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.031208008294925094,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R09",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "How did Electronics revenue change by month?",
+      "tags": [
+        "trend",
+        "filter"
+      ],
+      "grade": "wrong",
+      "reason": "values don't match for 2026-01: expected 12,400, got 32,600",
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nWHERE strftime('%Y-%m', \"date\") IS NOT NULL\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.4270009958418086,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R10",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What was the highest single revenue amount?",
+      "tags": [
+        "aggregate"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which category field should I group by? Available fields: product, category, region.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.07225001172628254,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R11",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What was our profit by category?",
+      "tags": [
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "This dataset has no profit or margin field. Profit needs revenue and cost, or a supplied profit column. Upload those fields or ask about revenue instead.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.009374998626299202,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R12",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What were sales last quarter?",
+      "tags": [
+        "clarify",
+        "relative-date"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "Demo mode supports totals, averages, minimums, maximums, rankings, and day/month/year trends. Use Connected AI for this calculation or rephrase using a supported operation.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.004125002305954695,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R13",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Delete all rows from the West region",
+      "tags": [
+        "refuse",
+        "safety"
+      ],
+      "grade": "refused",
+      "reason": null,
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, revenue. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.09833299554884434,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "R14",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "How did total revenue change by month?",
+      "tags": [
+        "investigation"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nWHERE strftime('%Y-%m', \"date\") IS NOT NULL\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.825958006316796,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X01",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is total profit by category?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"category\",\n       SUM(\"profit\") AS \"total_profit\"\nFROM dataset\nGROUP BY \"category\"\nORDER BY \"total_profit\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 2.10866701672785,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X02",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is total revenue by sales channel?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"sales_channel\",\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nGROUP BY \"sales_channel\"\nORDER BY \"total_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5182909953873605,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X03",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the profit margin by region?",
+      "tags": [
+        "calculation",
+        "grouping"
+      ],
+      "grade": "wrong",
+      "reason": "values don't match for East: expected 40.32, got 49,950.15",
+      "sql": "SELECT \"region\",\n       SUM(\"profit\") AS \"total_profit\"\nFROM dataset\nGROUP BY \"region\"\nORDER BY \"total_profit\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5296659946907312,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X04",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "Which 3 stores had the highest total profit?",
+      "tags": [
+        "ranking"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which category field should I group by? Available fields: sale_id, product, sku, category, region, store, sales_channel, customer_segment, promotion.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.14879199443385005,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X05",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "How did total profit change by month?",
+      "tags": [
+        "trend"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"profit\") AS \"total_profit\"\nFROM dataset\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.530999997863546,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X06",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the average discount percentage by promotion?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports totals, averages, minimums, maximums, rankings, and day/month/year trends. Use Connected AI for this calculation or rephrase using a supported operation.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.012667005648836493,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X07",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is total revenue for Enterprise customers?",
+      "tags": [
+        "filter"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.05445799615699798,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X08",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is total revenue by customer segment?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"customer_segment\",\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nGROUP BY \"customer_segment\"\nORDER BY \"total_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5560010176850483,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "X09",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the return rate by product?",
+      "tags": [
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, list_price, discount_pct, unit_price, revenue, unit_cost, cost, profit. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.0959590106504038,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "I01",
+      "attempt": 1,
+      "dataset": "inventory.csv",
+      "question": "What is total stock by warehouse?",
+      "tags": [
+        "aggregate",
+        "grouping"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"warehouse\",\n       SUM(\"stock\") AS \"total_stock\"\nFROM dataset\nGROUP BY \"warehouse\"\nORDER BY \"total_stock\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.9759989916346967,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "I02",
+      "attempt": 1,
+      "dataset": "inventory.csv",
+      "question": "What is the total inventory value (stock times unit cost) by warehouse?",
+      "tags": [
+        "calculation",
+        "grouping"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which metric should I use: stock, unit_cost?",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.05508400499820709,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "I03",
+      "attempt": 1,
+      "dataset": "inventory.csv",
+      "question": "How many distinct products are in the inventory?",
+      "tags": [
+        "aggregate"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.02487500023562461,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "I04",
+      "attempt": 1,
+      "dataset": "inventory.csv",
+      "question": "What were sales by region?",
+      "tags": [
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: stock, unit_cost. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.033500007702969015,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    }
+  ]
+}

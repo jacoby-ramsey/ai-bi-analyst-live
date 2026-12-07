@@ -1,0 +1,247 @@
+{
+  "run_id": "eval-20261207-024621-0b9154",
+  "mode": "connected",
+  "model": "gpt-4.1",
+  "started_at": "2026-12-07T02:46:21.592Z",
+  "finished_at": "2026-12-07T02:46:34.907Z",
+  "cases_file": "evals/followups.json",
+  "cases_sha256": "0f314d9a741dc649d9b91b1c9768c729939c33005b6b78f5e468a10d99a12256",
+  "repeat": 1,
+  "log_ok": true,
+  "repair": true,
+  "summary": {
+    "attempts": 8,
+    "passed": 6,
+    "pass_rate": 0.75,
+    "by_grade": {
+      "correct": 5,
+      "clarified": 1,
+      "refused": 0,
+      "wrong": 2,
+      "over_clarified": 0,
+      "failed": 0
+    },
+    "by_tag": {
+      "follow-up": {
+        "attempts": 8,
+        "passed": 6
+      },
+      "filter": {
+        "attempts": 2,
+        "passed": 2
+      },
+      "metric-switch": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "regroup": {
+        "attempts": 2,
+        "passed": 0
+      },
+      "ranking": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "chain": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "drill-down": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "clarify": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "missing-field": {
+        "attempts": 1,
+        "passed": 1
+      }
+    },
+    "flaky_cases": [],
+    "repaired": 0,
+    "fixed": 0,
+    "passed_without_fix": 6
+  },
+  "results": [
+    {
+      "case_id": "F01",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now only for the West region",
+      "tags": [
+        "follow-up",
+        "filter"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"category\", SUM(\"revenue\") AS revenue FROM dataset WHERE \"region\" = 'West' GROUP BY \"category\"",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1947.2480839976924,
+      "log_generation_id": 199,
+      "log_run_id": 200,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F02",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What about units instead?",
+      "tags": [
+        "follow-up",
+        "metric-switch"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"region\", SUM(\"units\") AS units FROM dataset GROUP BY \"region\"",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1415.0993339935667,
+      "log_generation_id": 201,
+      "log_run_id": 202,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F03",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Show the same thing by month instead",
+      "tags": [
+        "follow-up",
+        "regroup"
+      ],
+      "grade": "wrong",
+      "reason": "expected 6 rows, got 24",
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month, \"category\", SUM(\"revenue\") AS revenue FROM dataset GROUP BY month, \"category\" ORDER BY month, revenue DESC",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 2340.2172089990927,
+      "log_generation_id": 203,
+      "log_run_id": 204,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F04",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Just the top 2",
+      "tags": [
+        "follow-up",
+        "ranking"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"product\", SUM(\"revenue\") AS revenue FROM dataset GROUP BY \"product\" ORDER BY revenue DESC LIMIT 2",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1533.4405840039835,
+      "log_generation_id": 205,
+      "log_run_id": 206,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F05",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "Only for the Electronics category",
+      "tags": [
+        "follow-up",
+        "filter"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT \"region\", SUM(\"profit\") AS profit FROM dataset WHERE \"category\" = 'Electronics' GROUP BY \"region\"",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1423.0226680010674,
+      "log_generation_id": 207,
+      "log_run_id": 208,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F06",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now show it by month instead",
+      "tags": [
+        "follow-up",
+        "chain",
+        "regroup"
+      ],
+      "grade": "wrong",
+      "reason": "expected 6 rows, got 8",
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month, \"category\", SUM(\"revenue\") AS revenue FROM dataset WHERE \"region\" = 'West' GROUP BY month, \"category\" ORDER BY month ASC",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1592.6392920009675,
+      "log_generation_id": 209,
+      "log_run_id": 210,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F07",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is total revenue by month where category = 'Electronics'?",
+      "tags": [
+        "follow-up",
+        "drill-down"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nWHERE strftime('%Y-%m', \"date\") IS NOT NULL AND \"category\" = 'Electronics'\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1257.631249995029,
+      "log_generation_id": 211,
+      "log_run_id": 212,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F08",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now only for premium customers",
+      "tags": [
+        "follow-up",
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "There is no column indicating customer type, such as premium or regular. Please specify which column identifies premium customers or provide more information.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 1722.8494589944603,
+      "log_generation_id": 213,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    }
+  ]
+}

@@ -7,7 +7,16 @@ from unittest.mock import MagicMock
 import psycopg
 import pytest
 
-from bi_analyst.generation import LLMSettings, POSTGRES_PROMPT, REPAIR_INSTRUCTIONS
+from bi_analyst.generation import (
+    FOLLOWUP_INSTRUCTIONS,
+    LLMSettings,
+    POSTGRES_PROMPT,
+    REPAIR_INSTRUCTIONS,
+    SYSTEM_PROMPT,
+    PriorTurn,
+    generate_with_llm,
+    repair_with_llm,
+)
 from bi_analyst.planning import plan_question
 from bi_analyst.sources import SchemaSnapshot, TableInfo
 from bi_analyst.sources.csv_source import CsvSqliteSource
@@ -293,3 +302,93 @@ def test_planner_sends_postgres_detail_only_in_repair_request(monkeypatch):
     request = client.responses.create.call_args_list[1].kwargs
     assert request["instructions"].startswith(POSTGRES_PROMPT)
     assert json.loads(request["input"])["error"] == str(error) + " Details: " + error.detail
+
+
+def test_generation_and_repair_requests_without_context_are_unchanged(monkeypatch, store, retail):
+    source, snapshot = _csv_source(store)
+    question = "What is total revenue?"
+    failed_sql = 'SELECT SUM("missing") FROM dataset'
+    client = _mock_ai(
+        monkeypatch,
+        json.dumps({"sql": 'SELECT SUM("revenue") FROM dataset'}),
+        json.dumps({"sql": 'SELECT SUM("revenue") FROM dataset'}),
+    )
+    settings = LLMSettings(api_key="test")
+
+    generate_with_llm(question, snapshot, settings, context=())
+    repair_with_llm(
+        question, snapshot, settings, failed_sql=failed_sql, error="missing column", context=(),
+    )
+
+    requests = [call.kwargs for call in client.responses.create.call_args_list]
+    assert requests[0]["instructions"] == SYSTEM_PROMPT
+    assert requests[0]["input"] == json.dumps({"schema": snapshot.for_llm(), "question": question})
+    assert requests[1]["instructions"] == SYSTEM_PROMPT + "\n" + REPAIR_INSTRUCTIONS
+    assert requests[1]["input"] == json.dumps({
+        "schema": snapshot.for_llm(), "question": question,
+        "failed_sql": failed_sql, "error": "missing column",
+    })
+
+
+def test_generation_context_is_ordered_limited_and_contains_no_rows(monkeypatch, store, retail):
+    _, snapshot = _csv_source(store)
+    question = "Now only for the West region"
+    two_turns = [
+        PriorTurn("What is total revenue by category?", 'SELECT category, SUM(revenue) FROM dataset GROUP BY category'),
+        PriorTurn("Show totals by category", 'SELECT category, SUM(revenue) FROM dataset GROUP BY category'),
+    ]
+    five_turns = [PriorTurn(f"Question {index}", f"SELECT {index}") for index in range(5)]
+    client = _mock_ai(monkeypatch, json.dumps({"sql": "SELECT 1"}), json.dumps({"sql": "SELECT 1"}))
+    settings = LLMSettings(api_key="test")
+
+    generate_with_llm(question, snapshot, settings, context=two_turns)
+    generate_with_llm(question, snapshot, settings, context=five_turns)
+
+    calls = [call.kwargs for call in client.responses.create.call_args_list]
+    payload = json.loads(calls[0]["input"])
+    assert list(payload) == ["schema", "question", "previous"]
+    assert payload["previous"] == [
+        {"question": turn.question, "sql": turn.sql} for turn in two_turns
+    ]
+    assert calls[0]["instructions"] == SYSTEM_PROMPT + "\n" + FOLLOWUP_INSTRUCTIONS
+    assert json.loads(calls[1]["input"])["previous"] == [
+        {"question": turn.question, "sql": turn.sql} for turn in five_turns[-3:]
+    ]
+    assert all("Notebook set" not in call["input"] for call in calls)
+
+
+def test_planner_repairs_with_previous_turns_and_both_instruction_blocks(monkeypatch, store, retail):
+    source, snapshot = _csv_source(store)
+    context = [PriorTurn("What is revenue by category?", "SELECT category, SUM(revenue) FROM dataset GROUP BY category")]
+    client = _mock_ai(
+        monkeypatch,
+        json.dumps({"sql": "SELECT printf('%d', 1) FROM dataset"}),
+        json.dumps({"sql": 'SELECT SUM("revenue") FROM dataset'}),
+    )
+
+    plan = plan_question(
+        "Now only for the West region", source, snapshot,
+        settings=LLMSettings(api_key="test"), context=context,
+    )
+
+    repair_request = client.responses.create.call_args_list[1].kwargs
+    payload = json.loads(repair_request["input"])
+    assert list(payload) == ["schema", "question", "previous", "failed_sql", "error"]
+    assert payload["previous"] == [{"question": context[0].question, "sql": context[0].sql}]
+    assert repair_request["instructions"].endswith(FOLLOWUP_INSTRUCTIONS + "\n" + REPAIR_INSTRUCTIONS)
+    assert plan.repaired and not plan.final.failed
+
+
+def test_demo_planner_ignores_context_without_creating_ai_client(monkeypatch, store, retail):
+    source, snapshot = _csv_source(store)
+    constructor = MagicMock(side_effect=AssertionError("Demo must not create an AI client"))
+    monkeypatch.setattr("bi_analyst.generation.OpenAI", constructor)
+
+    plan = plan_question(
+        "What is total revenue?", source, snapshot, settings=None, dataset=retail,
+        context=[PriorTurn("What is revenue by category?", "SELECT category FROM dataset")],
+    )
+
+    assert len(plan.attempts) == 1
+    assert not plan.final.failed
+    constructor.assert_not_called()
