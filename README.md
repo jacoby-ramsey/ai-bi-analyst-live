@@ -4,14 +4,15 @@ AI BI Analyst turns CSVs and optional PostgreSQL data into answers to business q
 
 The app follows your system's light or dark setting. Switch themes from Streamlit's **⋮** menu.
 
-<!-- TODO: add a screenshot or GIF here -->
-
 ## Quick start
 
 You need Python 3.11 or newer. Demo mode works locally and does not need an API key.
 
 ```bash
-python -m venv .venv
+git clone https://github.com/jacoby-ramsey/AI-BI-analyst.git
+cd AI-BI-analyst
+python3 -m venv .venv
+# Windows: py -m venv .venv
 source .venv/bin/activate              # macOS/Linux
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -28,7 +29,7 @@ The U-M GPT Toolkit is an alternative: set `UMICH_OPENAI_API_KEY` instead. If bo
 
 ## Optional: connect PostgreSQL
 
-The optional local PostgreSQL demo requires Docker Desktop. Copy the Postgres lines from `.env.example` into `.env`, then run:
+Postgres requires Connected AI and an API key. Docker Desktop must be running. Uncomment the Postgres lines in your `.env` (copied from `.env.example`), then run:
 
 ```bash
 docker compose up -d
@@ -93,6 +94,8 @@ python scripts/run_eval.py --mode demo --no-log
 
 Demo evaluation makes no AI calls and writes a JSON report under `evals/results/`. The current baseline scores **18 / 27**; this score measures the limited demo planner, not Connected AI.
 
+With Connected AI (gpt-4.1), the app scored 27 / 27 on the main questions and 8 / 8 on the follow-up questions (December 2026).
+
 ## Running tests
 
 ```bash
@@ -106,3 +109,9 @@ Tests mock AI requests. The optional real-Postgres integration tests are marked 
 
 - [Application specification](docs/specs/AI_BI_Analyst_Spec.md)
 - [Development notes](docs/development.md)
+
+## Troubleshooting
+
+- **Could not connect to Postgres:** Start Docker Desktop and run `docker compose up -d`.
+- **Connected AI is greyed out:** Add `OPENAI_API_KEY` or `UMICH_OPENAI_API_KEY` to `.env` and restart the app.
+- **A port is already in use:** Run `python -m streamlit run app.py --server.port 8502`.
