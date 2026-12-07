@@ -33,6 +33,11 @@ class ImportError(ValueError):
 class QueryError(ValueError):
     """An invalid, stale, or interrupted query."""
 
+    def __init__(self, message: str = "", *, repairable: bool = True, detail: str | None = None):
+        super().__init__(message)
+        self.repairable = repairable
+        self.detail = detail
+
 
 @dataclass(frozen=True)
 class Column:
@@ -264,26 +269,38 @@ class DatasetStore:
         timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
     ) -> QueryResult:
         if not isinstance(sql, str) or not re.match(r"^\s*(SELECT|WITH)\b", sql, re.IGNORECASE):
-            raise QueryError("Only a single read-only SELECT query is allowed.")
+            raise QueryError("Only a single read-only SELECT query is allowed.", repairable=False)
         if len(sql) > 20_000:
             raise QueryError("The SQL is too long. Try a simpler question.")
         if not self.path.exists():
-            raise QueryError("Upload a dataset before running a query.")
+            raise QueryError("Upload a dataset before running a query.", repairable=False)
         started = time.monotonic()
         deadline = started + min(max(timeout_seconds, 0.001), QUERY_TIMEOUT_SECONDS)
         connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=1)
         try:
+            if hasattr(connection, "setconfig"):
+                connection.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
             connection.execute("PRAGMA query_only = ON")
             connection.execute("BEGIN")
             current = connection.execute("SELECT payload FROM _dataset_meta WHERE id=1").fetchone()
             if not current or json.loads(current[0])["dataset_id"] != dataset_id:
-                raise QueryError("The dataset changed. Generate a new SQL preview before running it.")
+                raise QueryError(
+                    "The dataset changed. Generate a new SQL preview before running it.", repairable=False,
+                )
             connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 20_100)
             connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 200_000)
             connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, MAX_COLUMNS)
             connection.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 50)
             connection.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 20)
-            connection.set_authorizer(_authorize)
+            denied_actions = []
+
+            def authorize(action, arg1, arg2, database, source):
+                decision = _authorize(action, arg1, arg2, database, source)
+                if decision == sqlite3.SQLITE_DENY:
+                    denied_actions.append(action)
+                return decision
+
+            connection.set_authorizer(authorize)
             connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             cursor = connection.execute(("EXPLAIN QUERY PLAN " if explain else "") + sql, parameters)
             records = cursor.fetchmany(row_limit + 1)
@@ -299,11 +316,20 @@ class DatasetStore:
         except sqlite3.Error as exc:
             message = str(exc)
             if "interrupted" in message or time.monotonic() > deadline:
-                raise QueryError("The query exceeded the runtime limit. Try a narrower question.") from exc
+                raise QueryError(
+                    "The query exceeded the runtime limit. Try a narrower question.", repairable=False,
+                ) from exc
             if any(word in message.lower() for word in ("authorized", "prohibited", "readonly")):
-                raise QueryError("This query is not allowed. Read only the active dataset using standard analysis functions.") from exc
+                not_repairable = (
+                    "readonly" in message.lower()
+                    or any(action not in {sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION} for action in denied_actions)
+                )
+                raise QueryError(
+                    "This query is not allowed. Read only the active dataset using standard analysis functions.",
+                    repairable=not not_repairable,
+                ) from exc
             if "one statement" in message:
-                raise QueryError("Only one SQL statement can run at a time.") from exc
+                raise QueryError("Only one SQL statement can run at a time.", repairable=False) from exc
             raise QueryError(f"SQLite could not run this query: {message}") from exc
         finally:
             connection.close()

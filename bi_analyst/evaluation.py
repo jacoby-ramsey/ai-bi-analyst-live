@@ -21,8 +21,9 @@ from typing import Literal
 import pandas as pd
 from pandas.api.types import is_bool, is_bool_dtype, is_number, is_numeric_dtype
 
-from .generation import Generation, GenerationError, LLMSettings, generate_demo, generate_with_llm
+from .generation import Generation, LLMSettings
 from .investigation import InvestigationContext, TrendFilter, compare, period_totals, price_volume_effects
+from .planning import PlanAttempt, plan_question
 from .query_log import LogEntry, QueryLog
 from .sources import CsvSqliteSource, SourceError
 from .storage import ImportError as CSVImportError, QueryError, QueryResult
@@ -278,6 +279,9 @@ class CaseResult:
     duration_ms: float
     log_generation_id: int | None
     log_run_id: int | None
+    repaired: bool = False
+    first_error: str | None = None
+    first_grade: Grade | None = None
 
     @property
     def passed(self) -> bool:
@@ -296,6 +300,7 @@ class SuiteResult:
     repeat: int
     results: tuple[CaseResult, ...]
     log_ok: bool
+    repair: bool = False
 
 
 @dataclass
@@ -305,28 +310,31 @@ class _Attempt:
     stage: str | None = None
     error: str | None = None
     generation_ms: float = 0
+    final_generation_ms: float = 0
     execution_ms: float = 0
+    first: PlanAttempt | None = None
 
 
-def _ask(case: Case, source: CsvSqliteSource, settings: LLMSettings | None) -> _Attempt:
-    attempt = _Attempt()
+def _ask(case: Case, source: CsvSqliteSource, settings: LLMSettings | None, *, repair: bool = True) -> _Attempt:
     fingerprint = source.dataset.dataset_id
-    started = time.perf_counter()
-    stage = "generation"
-    try:
-        if settings is None:
-            attempt.generation = generate_demo(case.question, source.dataset)
-        else:
-            attempt.generation = generate_with_llm(case.question, source.snapshot(), settings)
-        if attempt.generation.sql:
-            stage = "validation"
-            source.validate(attempt.generation.sql, fingerprint)
-    except (GenerationError, QueryError) as exc:
-        attempt.stage, attempt.error = stage, str(exc)
-    except Exception:
-        # Unexpected SDK exceptions may include the request or provider response.
-        attempt.stage, attempt.error = stage, f"An unexpected error occurred during {stage}."
-    attempt.generation_ms = (time.perf_counter() - started) * 1000
+    plan = plan_question(
+        case.question,
+        source,
+        source.snapshot(),
+        settings=settings,
+        dataset=source.dataset,
+        allow_repair=repair,
+        unexpected_errors=True,
+    )
+    final = plan.final
+    attempt = _Attempt(
+        generation=final.generation or Generation(),
+        stage=final.stage,
+        error=final.error,
+        generation_ms=sum(item.duration_ms for item in plan.attempts),
+        final_generation_ms=final.duration_ms,
+        first=plan.first if plan.repaired else None,
+    )
 
     if attempt.stage is None and attempt.generation.sql:
         started = time.perf_counter()
@@ -416,13 +424,30 @@ def _record_attempt(
     generation = attempt.generation
     common = dict(origin="eval", session_id=run_id, source_key=source.key, fingerprint=source.dataset.dataset_id,
                   dataset_name=case.dataset, question=case.question, mode=mode, model=model, sql=generation.sql)
+
+    first_id = None
+    if attempt.first is not None:
+        first_generation = attempt.first.generation
+        first_common = dict(common, sql=first_generation.sql if first_generation is not None else None)
+        first_id = log.record(LogEntry(
+            **first_common,
+            event="generate",
+            outcome="error",
+            stage=attempt.first.stage,
+            error=attempt.first.error,
+            duration_ms=attempt.first.duration_ms,
+        ))
+
     if attempt.stage in ("generation", "validation"):
         fields = dict(outcome="error", stage=attempt.stage, error=attempt.error)
     elif generation.clarification:
         fields = dict(outcome="clarification", clarification=generation.clarification)
     else:
         fields = dict(outcome="sql", monthly_trend=generation.monthly_trend is not None)
-    generation_id = log.record(LogEntry(**common, event="generate", duration_ms=attempt.generation_ms, **fields))
+    generation_id = log.record(
+        LogEntry(**common, event="generate", duration_ms=attempt.final_generation_ms, **fields),
+        repair_of=first_id if attempt.first is not None and first_id is not None else None,
+    )
 
     if attempt.stage == "execution":
         fields = dict(outcome="error", stage="execution", error=attempt.error, duration_ms=attempt.execution_ms)
@@ -467,7 +492,7 @@ def _case_manifest(cases: list[Case]) -> tuple[str, str]:
 
 def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSettings | None = None,
               log: QueryLog | None = None, repeat: int = 1,
-              progress: Callable[[CaseResult], None] | None = None) -> SuiteResult:
+              progress: Callable[[CaseResult], None] | None = None, repair: bool = True) -> SuiteResult:
     if mode not in ("demo", "connected"):
         raise EvalConfigError("Mode must be demo or connected.")
     if type(repeat) is not int or not 1 <= repeat <= 10:
@@ -501,18 +526,29 @@ def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSett
         for case in cases:
             source = sources[case.dataset]
             for number in range(1, repeat + 1):
-                attempt = _ask(case, source, settings)
+                attempt = _ask(case, source, settings, repair=repair)
                 generation_id, run_entry_id = _record_attempt(log, run_id, mode, model, case, source, attempt)
                 try:
                     grade, reason = _grade_attempt(case, source, attempt)
                 except QueryError as exc:
                     attempt.stage, attempt.error = "investigation", str(exc)
                     grade, reason = "failed", f"investigation failed: {attempt.error[:200]}"
+                first_grade = None
+                if attempt.first is not None:
+                    first_attempt = _Attempt(
+                        generation=attempt.first.generation or Generation(),
+                        stage=attempt.first.stage,
+                        error=attempt.first.error,
+                    )
+                    first_grade, _ = _grade_attempt(case, source, first_attempt)
                 result = CaseResult(
                     case_id=case.id, attempt=number, dataset=case.dataset, question=case.question, tags=case.tags,
                     grade=grade, reason=reason, sql=attempt.generation.sql, clarification=attempt.generation.clarification,
                     error=attempt.error, stage=attempt.stage, duration_ms=attempt.generation_ms + attempt.execution_ms,
                     log_generation_id=generation_id, log_run_id=run_entry_id,
+                    repaired=attempt.first is not None,
+                    first_error=attempt.first.error if attempt.first is not None else None,
+                    first_grade=first_grade,
                 )
                 results.append(result)
                 if progress is not None:
@@ -522,6 +558,7 @@ def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSett
         run_id=run_id, mode=mode, model=model, started_at=_utc_stamp(started),
         finished_at=_utc_stamp(datetime.now(UTC)), cases_file=cases_file, cases_sha256=digest, repeat=repeat,
         results=tuple(results), log_ok=log_ok and (log is None or log.available),
+        repair=mode == "connected" and repair,
     )
 
 
@@ -539,10 +576,16 @@ def summarize(suite: SuiteResult) -> dict:
 
     attempts = len(suite.results)
     passed = sum(counts[grade] for grade in PASSING)
+    repaired = sum(result.repaired for result in suite.results)
+    fixed = sum(result.repaired and result.passed for result in suite.results)
+    passed_without_fix = sum(
+        (result.first_grade if result.repaired else result.grade) in PASSING for result in suite.results
+    )
     return {
         "attempts": attempts, "passed": passed, "pass_rate": round(passed / attempts, 4) if attempts else 0.0,
         "by_grade": counts, "by_tag": by_tag,
         "flaky_cases": [case_id for case_id, passes in outcomes.items() if len(passes) > 1],
+        "repaired": repaired, "fixed": fixed, "passed_without_fix": passed_without_fix,
     }
 
 
@@ -563,8 +606,18 @@ def format_scorecard(suite: SuiteResult, *, results_path: Path | None = None) ->
         f"    Correct {grades['correct']} · Clarified {grades['clarified']} · Refused {grades['refused']}",
         f"  Not passed  {attempts - passed}",
         f"    Wrong {grades['wrong']} · Over-clarified {grades['over_clarified']} · Failed {grades['failed']}",
-        "", "By question type",
     ]
+    if suite.mode == "connected":
+        if suite.repair:
+            without_fixes = summary["passed_without_fix"]
+            without_rate = without_fixes / attempts if attempts else 0
+            lines.extend([
+                f"  Automatic fixes  {summary['repaired']} tried · {summary['fixed']} passed after the fix",
+                f"  Without fixes  {without_fixes} / {attempts}  ({without_rate:.1%})",
+            ])
+        else:
+            lines.append("  Automatic fixes  off")
+    lines.extend(["", "By question type"])
     for tag, totals in sorted(summary["by_tag"].items()):
         lines.append(f"  {tag:<16} {totals['passed']:>3} / {totals['attempts']}")
     if passed < attempts:

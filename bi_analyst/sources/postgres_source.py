@@ -38,9 +38,9 @@ def check_statement_text(statement: str) -> str:
     if not statement or len(statement) > 20_000:
         raise QueryError("The query is empty or too long.")
     if ";" in statement:
-        raise QueryError("Run one statement at a time.")
+        raise QueryError("Run one statement at a time.", repairable=False)
     if re.match(r"(?is)^(?:SELECT|WITH)\b", statement) is None:
-        raise QueryError("Only SELECT queries can run.")
+        raise QueryError("Only SELECT queries can run.", repairable=False)
     return statement
 
 
@@ -50,7 +50,7 @@ def check_plan(plan, schema: str) -> tuple[str, ...]:
         try:
             plan = json.loads(plan)
         except (TypeError, ValueError) as exc:
-            raise QueryError("PostgreSQL returned an unreadable query plan.") from exc
+            raise QueryError("PostgreSQL returned an unreadable query plan.", repairable=False) from exc
 
     nodes: list[dict] = []
 
@@ -67,7 +67,7 @@ def check_plan(plan, schema: str) -> tuple[str, ...]:
 
     visit(plan)
     if any(node.get("Node Type") in {"ModifyTable", "LockRows"} for node in nodes):
-        raise QueryError("This query would change or lock data.")
+        raise QueryError("This query would change or lock data.", repairable=False)
 
     outside = {
         f"{node.get('Schema', '<unknown>')}.{node['Relation Name']}"
@@ -401,7 +401,7 @@ class PostgresSource:
 
     def _check_fingerprint(self, fingerprint: str) -> None:
         if self._snapshot is None or fingerprint != self._snapshot.fingerprint:
-            raise QueryError(_STALE_ERROR)
+            raise QueryError(_STALE_ERROR, repairable=False)
 
     def _explain(self, statement: str, timeout_seconds: float) -> tuple[str, ...]:
         milliseconds = _timeout_milliseconds(timeout_seconds)
@@ -421,12 +421,23 @@ class PostgresSource:
 
     def _query_error(self, error: psycopg.Error, timeout_seconds: float) -> QueryError:
         sqlstate = getattr(error, "sqlstate", None) or getattr(getattr(error, "diag", None), "sqlstate", None)
+        diagnostic = getattr(error, "diag", None)
+        primary = getattr(diagnostic, "message_primary", None)
+        hint = getattr(diagnostic, "message_hint", None)
+        detail = None
+        if primary:
+            detail = (primary + (f" Hint: {hint}" if hint else ""))[:300]
         if isinstance(error, psycopg.OperationalError) and not sqlstate:
             return QueryError(
-                f"Could not connect to {self.label}. Check that the server is running and BI_POSTGRES_URL is correct."
+                f"Could not connect to {self.label}. Check that the server is running and BI_POSTGRES_URL is correct.",
+                repairable=False,
+                detail=detail,
             )
-        primary = getattr(getattr(error, "diag", None), "message_primary", None)
-        return QueryError(map_query_error(sqlstate, primary, timeout_seconds, self.schema))
+        return QueryError(
+            map_query_error(sqlstate, primary, timeout_seconds, self.schema),
+            repairable=sqlstate not in {"57014", "25006"},
+            detail=detail,
+        )
 
     def _validate(self, statement: str, fingerprint: str, timeout_seconds: float) -> str:
         self._check_fingerprint(fingerprint)

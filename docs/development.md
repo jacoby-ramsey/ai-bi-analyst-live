@@ -44,3 +44,17 @@ Run the tests marked `postgres`:
 ```bash
 .venv/bin/python -m pytest -q -m postgres
 ```
+
+## Automatic fix and retry
+
+- The planner performs at most one repair after a repairable validation error. Evaluation reuses that planner, grades the first failed attempt as a failure or refusal, and reports the first-attempt score from the same responses. Per-attempt timings are logged separately; each evaluation result includes both attempts and execution time.
+- PostgreSQL diagnostic detail is appended only to the repair request. It remains out of user-facing messages and query log entries.
+- Existing assertion updates allowed by §10.5 of `docs/specs/fix_and_retry_spec.md`:
+  - `tests/test_evaluation.py::test_outcome_mapping`: expects two AI calls only for `SELECT missing_column FROM dataset`, because it now triggers one repair. All other assertions remain unchanged; writes still receive no repair call.
+  - `tests/test_evaluation.py::test_cli_demo_writes_filtered_result_and_full_key_hash`: includes the new `repair` field and per-result `repaired`, `first_error`, and `first_grade` fields, and verifies Demo has fixes off.
+- No other existing test assertions were changed. The full suite passed after steps 1–5 with, respectively, 339, 352, 355, 362, and 366 passed; 19 Postgres integration tests were skipped at each stage. The final full suite after documentation changes also passed with 366 passed and 19 skipped. The Demo evaluation remains 18 / 27 with its existing scorecard layout. No spec deviations were needed. AI calls in tests are mocked; no real AI API calls were made.
+
+## Monthly profit trend plans
+
+- Numeric monthly trend plans without a revenue or units role, such as profit, now produce a plain monthly SQL query. The date and numeric metric checks remain required, while revenue and units trends retain their `MonthlyTrend` metadata and investigation behavior.
+- Coverage includes X05 answer-key grading, invalid date and metric errors, R14 investigation grading, and a Connected AI AppTest that confirms the investigation button is absent. The AppTest uses a mocked AI reply; no real API call is made. The full suite passed with 370 passed and 19 skipped, and the Demo evaluation remained 18 / 27.

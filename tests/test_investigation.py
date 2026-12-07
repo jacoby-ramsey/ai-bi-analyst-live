@@ -1,8 +1,10 @@
 import json
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
+from bi_analyst.evaluation import _Attempt, _grade_attempt, grade_frame, load_cases
 from bi_analyst.generation import GenerationError, generate_demo, parse_generation
 from bi_analyst.investigation import (
     InvestigationContext,
@@ -13,7 +15,12 @@ from bi_analyst.investigation import (
     period_totals,
     price_volume_effects,
 )
+from bi_analyst.sources import CsvSqliteSource
 from bi_analyst.storage import QueryError
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = load_cases(ROOT / "evals" / "cases.json", ROOT / "sample_data")
 
 
 def trend_context(store, dataset, question="How did total revenue change by month?", *, row_limit=500):
@@ -52,6 +59,50 @@ def test_retail_contributions_and_price_volume_reconcile(store, retail):
     assert preview.frame[["date", "region"]].values.tolist() == [
         ["2026-05-08", "West"], ["2026-06-08", "Central"],
     ]
+
+
+def test_profit_monthly_plan_becomes_plain_query_and_matches_x05(store):
+    path = ROOT / "sample_data" / "retail_sales_extended.csv"
+    dataset = store.import_csv(path.read_bytes(), path.name)
+    generation = parse_generation(json.dumps({"monthly_trend": {
+        "date_column": "date", "metric": "profit", "filters": [],
+    }}), dataset)
+
+    assert generation.sql is not None
+    assert generation.monthly_trend is None
+    result = store.run_query(generation.sql, dataset.dataset_id)
+    case = next(case for case in CASES if case.id == "X05")
+    assert grade_frame(result.frame, case.expect) == (True, None)
+
+
+def test_monthly_plan_still_rejects_non_numeric_metric_and_non_date_field(store):
+    dataset = store.import_csv(
+        (ROOT / "sample_data" / "retail_sales_extended.csv").read_bytes(), "retail_sales_extended.csv",
+    )
+    with pytest.raises(GenerationError, match="numeric revenue or units field"):
+        parse_generation(json.dumps({"monthly_trend": {
+            "date_column": "date", "metric": "category", "filters": [],
+        }}), dataset)
+    with pytest.raises(GenerationError, match="ISO date field"):
+        parse_generation(json.dumps({"monthly_trend": {
+            "date_column": "region", "metric": "profit", "filters": [],
+        }}), dataset)
+
+
+def test_revenue_monthly_plan_stays_an_investigation_and_r14_passes(store, retail):
+    generation = parse_generation(json.dumps({"monthly_trend": {
+        "date_column": "date", "metric": "revenue", "filters": [],
+    }}), retail)
+    unit_generation = parse_generation(json.dumps({"monthly_trend": {
+        "date_column": "date", "metric": "units", "filters": [],
+    }}), retail)
+    source = CsvSqliteSource(store.path)
+    result = source.run(generation.sql, retail.dataset_id)
+    case = next(case for case in CASES if case.id == "R14")
+
+    assert generation.monthly_trend is not None
+    assert unit_generation.monthly_trend is not None
+    assert _grade_attempt(case, source, _Attempt(generation=generation, result=result)) == ("correct", None)
 
 
 def test_filtered_trend_carries_scope_down_to_the_source_rows(store, retail):
