@@ -52,6 +52,12 @@ Generated SQL is shown for review and runs only after you click **Run Query**. P
 
 Connected AI receives the question and schema metadata (table and column names, types, comments, and relationships). It does not receive data rows, previews, or query results. Connection passwords are not displayed in the app.
 
+## Automatic fix
+
+In Connected AI mode, if generated SQL fails its check, the app can ask the AI once to correct it before showing the review panel. The correction request includes the question, schema, failed SQL, and check error; it never includes data rows. It does not retry requests to change data, multiple statements, stale data, connection problems, or timeouts, and it never changes or retries SQL after you click **Run Query**. Misspelled double-quoted column names now fail the SQLite check instead of being treated as text.
+
+Successful fixes are marked **Fixed automatically** with a note in the review panel and answer details. Both attempts appear as linked entries in the query log. `scripts/run_eval.py` reports the score with fixes and the first-attempt score without them; use `--no-repair` to turn fixes off.
+
 ## Query log
 
 The optional local query log records questions, generated SQL, outcomes, timings, and answer feedback in a separate SQLite file. It does not store API keys or result rows. Disable it with `BI_QUERY_LOG=off`; set `BI_QUERY_LOG_PATH` to choose its location.

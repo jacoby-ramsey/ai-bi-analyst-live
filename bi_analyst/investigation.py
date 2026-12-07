@@ -85,10 +85,10 @@ class MonthlyTrend:
     def month_expression(self) -> str:
         return f"strftime('%Y-%m', {quote_identifier(self.date_column)})"
 
-    def sql(self, dataset: Dataset | TableInfo) -> str:
+    def sql(self, dataset: Dataset | TableInfo, *, require_role: bool = True) -> str:
         if _column(dataset, self.date_column).kind != "DATE":
             raise QueryError("The monthly investigation needs an ISO date field.")
-        if not _column(dataset, self.metric).numeric or metric_role(self.metric) is None:
+        if not _column(dataset, self.metric).numeric or (require_role and metric_role(self.metric) is None):
             raise QueryError("The monthly investigation needs a numeric revenue or units field.")
         month = self.month_expression
         predicates = [f"{month} IS NOT NULL", *(item.preview(dataset) for item in self.filters)]

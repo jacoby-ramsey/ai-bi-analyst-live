@@ -17,14 +17,13 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from bi_analyst.generation import (
-    GenerationError,
     LLMSettings,
     generate_demo,
-    generate_with_llm,
     suggested_questions,
 )
 from bi_analyst.investigation import InvestigationContext
 from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
+from bi_analyst.planning import plan_question
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
 from bi_analyst.query_log import LogEntry, QueryLog
 from bi_analyst.sources import CsvSqliteSource, SourceError
@@ -78,7 +77,7 @@ class _UnavailablePostgresSource:
         raise QueryError(self.last_error)
 
     def validate(self, sql: str, fingerprint: str) -> None:
-        raise QueryError(self.last_error)
+        raise QueryError(self.last_error, repairable=False)
 
     def run(self, sql: str, fingerprint: str, **kwargs):
         raise QueryError(self.last_error)
@@ -104,13 +103,13 @@ def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
         "generation_log_id", "generated_explanation", "tables_used", "run_log_id", "answer_feedback",
-        "confirmed_saved",
+        "confirmed_saved", "repair_first_error",
     ):
         st.session_state.pop(key, None)
     clear_investigation()
 
 
-def log_entry(**fields) -> int | None:
+def log_entry(*, repair_of: int | None = None, **fields) -> int | None:
     return query_log.record(LogEntry(
         session_id=st.session_state["log_session_id"],
         source_key=source.key,
@@ -120,7 +119,7 @@ def log_entry(**fields) -> int | None:
         model=None if mode == "Demo mode" else model,
         question=question,
         **fields,
-    ))
+    ), repair_of=repair_of)
 
 
 def set_question(question: str) -> None:
@@ -206,6 +205,9 @@ def show_query_log(log: QueryLog) -> None:
     entries = log.recent(50) if count else []
     csv_bytes = log.to_csv_bytes() if entries else b""
     feedback = log.feedback_for([entry.id for entry in entries if entry.event == "run"])
+    links = log.repair_links([entry.id for entry in entries])
+    repair_by_id = {repair_id: failed_id for failed_id, repair_id in links}
+    fixed_by_id = {failed_id: repair_id for failed_id, repair_id in links}
     with panel:
         if not log.available:
             st.warning(log.last_error)
@@ -226,9 +228,13 @@ def show_query_log(log: QueryLog) -> None:
             row_count = "" if entry.row_count is None else str(entry.row_count)
             if entry.truncated:
                 row_count += " (truncated)"
+            if entry.id in repair_by_id:
+                event_label = "Generate (fix, eval)" if entry.origin == "eval" else "Generate (fix)"
+            else:
+                event_label = entry.event.capitalize() + (" (eval)" if entry.origin == "eval" else "")
             rows.append({
                 "Time": pd.Timestamp(entry.created_at).to_pydatetime().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-                "Event": entry.event.capitalize() + (" (eval)" if entry.origin == "eval" else ""),
+                "Event": event_label,
                 "Question": question[:80] + "…" if len(question) > 80 else question,
                 "Mode": mode_label,
                 "Outcome": f"Error ({entry.stage})" if entry.outcome == "error" else outcomes[entry.outcome],
@@ -247,6 +253,10 @@ def show_query_log(log: QueryLog) -> None:
         selected = st.selectbox("Inspect an entry", list(by_id), format_func=inspect_label, key="query_log_inspect")
         entry = by_id[selected]
         st.text(entry.question)
+        if entry.id in repair_by_id:
+            st.caption(f"Automatic fix of generation #{repair_by_id[entry.id]}")
+        if entry.id in fixed_by_id:
+            st.caption(f"Fixed automatically in generation #{fixed_by_id[entry.id]}")
         if entry.sql:
             st.code(entry.sql, language="sql")
         if entry.clarification:
@@ -621,49 +631,73 @@ with st.container(border=True, key="analysis_panel"):
 
     if generate and snapshot is not None:
         clear_analysis()
-        generated = None
-        stage = "generation"
-        started = time.perf_counter()
-        try:
-            with st.spinner("Preparing your SQL preview…"):
-                if mode == "Demo mode":
-                    generated = generate_demo(question, dataset)
-                else:
-                    generated = generate_with_llm(question, snapshot, replace(settings, model=model))
-                if generated.sql:
-                    stage = "validation"
-                    tables = source.validate(generated.sql, snapshot.fingerprint) or ()
-                    st.session_state["generated_sql"] = generated.sql
-                    st.session_state["generated_trend"] = generated.monthly_trend
-                    st.session_state["generated_explanation"] = generated.explanation
-                    st.session_state["tables_used"] = tables
-                    st.session_state["query_signature"] = signature
-                else:
-                    st.session_state["clarification"] = generated.clarification
-        except (GenerationError, QueryError) as exc:
-            st.session_state["analysis_error"] = str(exc)
-            log_entry(
-                event="generate", outcome="error", stage=stage, error=str(exc),
-                sql=generated.sql if generated is not None else None,
-                duration_ms=(time.perf_counter() - started) * 1000,
+        settings_for_plan = None if mode == "Demo mode" else replace(settings, model=model)
+        with st.spinner("Preparing your SQL preview…"):
+            repair_status = st.empty()
+            plan = plan_question(
+                question, source, snapshot,
+                settings=settings_for_plan,
+                dataset=dataset,
+                on_repair=lambda: repair_status.caption(
+                    "The first draft didn't pass the check. Asking the AI to fix it…",
+                ),
             )
-        else:
-            duration_ms = (time.perf_counter() - started) * 1000
-            if generated.sql:
-                st.session_state["generation_log_id"] = log_entry(
-                    event="generate", outcome="sql", sql=generated.sql,
-                    monthly_trend=generated.monthly_trend is not None, duration_ms=duration_ms,
+            repair_status.empty()
+        final = plan.final
+        generated = final.generation
+        if plan.repaired:
+            st.session_state["repair_first_error"] = plan.first.error
+        if final.error is not None:
+            st.session_state["analysis_error"] = final.error
+        elif generated is not None and generated.sql:
+            st.session_state["generated_sql"] = generated.sql
+            st.session_state["generated_trend"] = generated.monthly_trend
+            st.session_state["generated_explanation"] = generated.explanation
+            st.session_state["tables_used"] = final.tables
+            st.session_state["query_signature"] = signature
+        elif generated is not None:
+            st.session_state["clarification"] = generated.clarification
+
+        first_log_id = None
+        final_log_id = None
+        for index, attempt in enumerate(plan.attempts):
+            attempt_generation = attempt.generation
+            if attempt.error is not None:
+                entry_id = log_entry(
+                    event="generate", outcome="error", stage=attempt.stage, error=attempt.error,
+                    sql=attempt_generation.sql if attempt_generation is not None else None,
+                    duration_ms=attempt.duration_ms,
+                    repair_of=first_log_id if index == 1 else None,
+                )
+            elif attempt_generation is not None and attempt_generation.sql:
+                entry_id = log_entry(
+                    event="generate", outcome="sql", sql=attempt_generation.sql,
+                    monthly_trend=attempt_generation.monthly_trend is not None,
+                    duration_ms=attempt.duration_ms,
+                    repair_of=first_log_id if index == 1 else None,
                 )
             else:
-                log_entry(
-                    event="generate", outcome="clarification", clarification=generated.clarification,
-                    duration_ms=duration_ms,
+                entry_id = log_entry(
+                    event="generate", outcome="clarification",
+                    clarification=attempt_generation.clarification if attempt_generation is not None else None,
+                    duration_ms=attempt.duration_ms,
+                    repair_of=first_log_id if index == 1 else None,
                 )
+            if index == 0:
+                first_log_id = entry_id
+            if index == len(plan.attempts) - 1:
+                final_log_id = entry_id
+        if generated is not None and generated.sql:
+            st.session_state["generation_log_id"] = final_log_id
 
     if st.session_state.get("clarification"):
         st.info(st.session_state.clarification, icon="💬")
+        if first_error := st.session_state.get("repair_first_error"):
+            st.caption(f"The first draft didn't pass the check ({first_error}), so the AI asked this instead.")
     if st.session_state.get("analysis_error"):
         st.error(st.session_state.analysis_error)
+        if first_error := st.session_state.get("repair_first_error"):
+            st.caption(f"The AI tried one automatic fix. The first draft failed with: {first_error}")
 
     sql = st.session_state.get("generated_sql")
     if not sql:
@@ -717,6 +751,10 @@ with st.container(border=True, key="analysis_panel"):
                 with st.container(horizontal=True, vertical_alignment="center"):
                     st.markdown("#### Review the plan")
                     st.badge("Ready for review", color="blue")
+                    if st.session_state.get("repair_first_error"):
+                        st.badge("Fixed automatically", icon=":material/build:", color="orange")
+                if st.session_state.get("repair_first_error"):
+                    st.caption("The first draft didn't pass the check, so the AI corrected it once. You're reviewing the corrected SQL.")
                 explanation = st.session_state.get("generated_explanation") or ()
                 if explanation:
                     st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(explanation, start=1)))
@@ -726,7 +764,12 @@ with st.container(border=True, key="analysis_panel"):
                 if display:
                     st.caption(f"Tables used: {display}")
                 st.code(sql, language="sql")
-                st.caption("Generated with demo rules" if mode == "Demo mode" else f"Generated with {model} · Schema and question only")
+                if mode == "Demo mode":
+                    st.caption("Generated with demo rules")
+                elif st.session_state.get("repair_first_error"):
+                    st.caption(f"Generated with {model} · Schema, question and one automatic fix")
+                else:
+                    st.caption(f"Generated with {model} · Schema and question only")
 
 result = st.session_state.get("query_result")
 if result is not None:
@@ -861,12 +904,23 @@ if result is not None:
                 st.markdown("**Checked against**")
                 for item in checked_against:
                     st.caption(item)
+            if first_error := st.session_state.get("repair_first_error"):
+                st.markdown("**Automatic fix**")
+                st.caption(
+                    f"The first draft didn't pass the check: {first_error} The AI corrected it once. "
+                    "Only the draft SQL and this message were sent back, no data rows."
+                )
             display = tables_used_display(st.session_state.get("tables_used") or ())
             if display:
                 st.markdown("**Tables used**")
                 st.caption(display)
             st.markdown("**Generated by**")
-            generated_by = "Demo rules (no API calls)" if mode == "Demo mode" else f"{model} · only the question and schema were sent"
+            if mode == "Demo mode":
+                generated_by = "Demo rules (no API calls)"
+            elif st.session_state.get("repair_first_error"):
+                generated_by = f"{model} · only the question, schema and one automatic fix were sent"
+            else:
+                generated_by = f"{model} · only the question and schema were sent"
             st.caption(generated_by)
             st.code(st.session_state.get("generated_sql", ""), language="sql")
             st.caption(

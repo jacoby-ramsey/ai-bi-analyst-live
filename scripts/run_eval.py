@@ -40,12 +40,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cases", type=Path, default=default_dir / "cases.json", metavar="PATH")
     parser.add_argument("--output", type=Path, default=default_dir / "results", metavar="DIR")
     parser.add_argument("--no-log", action="store_true", help="Skip the app's query log")
+    parser.add_argument(
+        "--no-repair", action="store_true",
+        help="Turn off the automatic fix (one extra AI call for SQL that fails the check)",
+    )
     parser.add_argument("--min-score", type=float, metavar="FRACTION", help="Minimum pass rate from 0 to 1")
     parser.add_argument("--yes", action="store_true", help="Confirm the cost of Connected AI without a prompt")
     return parser
 
 
-def _confirm_connected(settings: LLMSettings, count: int, yes: bool) -> None:
+def _confirm_connected(settings: LLMSettings, count: int, yes: bool, *, repair: bool = True) -> None:
     if not settings.api_key.strip():
         raise EvalConfigError(KEY_REQUIRED)
     try:
@@ -56,6 +60,8 @@ def _confirm_connected(settings: LLMSettings, count: int, yes: bool) -> None:
     if not host or url.scheme not in ("http", "https"):
         raise EvalConfigError("LLM_BASE_URL must be an HTTP or HTTPS URL with a host.")
     print(f"Connected AI will make {count} API calls to {host} using {settings.model}.")
+    if repair:
+        print(f"Automatic fixes can add up to {count} more calls, one per question that fails the check.")
     if yes:
         return
     if sys.stdin is None or not sys.stdin.isatty():
@@ -99,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         if "connected" in modes:
             if args.model is not None:
                 settings = replace(settings, model=args.model)
-            _confirm_connected(settings, len(cases) * args.repeat, args.yes)
+            _confirm_connected(settings, len(cases) * args.repeat, args.yes, repair=not args.no_repair)
 
         args.output.mkdir(parents=True, exist_ok=True)
         if not os.access(args.output, os.W_OK | os.X_OK):
@@ -111,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         rates = {}
         for mode in modes:
             suite = run_suite(cases, mode=mode, data_dir=data_dir, settings=settings, log=log,
-                              repeat=args.repeat, progress=_progress)
+                              repeat=args.repeat, progress=_progress, repair=not args.no_repair)
             path = args.output / f"{suite.run_id}.json"
             write_results(suite, path)
             print(format_scorecard(suite, results_path=path))

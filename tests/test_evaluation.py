@@ -143,6 +143,20 @@ def mock_ai(monkeypatch, reply):
     return create
 
 
+def mock_repair_ai(monkeypatch, repair_reply=None, first_sql="SELECT printf('%d', 1) AS x FROM dataset"):
+    constructor = MagicMock()
+    create = constructor.return_value.__enter__.return_value.responses.create
+
+    def respond(**request):
+        payload = json.loads(request["input"])
+        reply = (repair_reply or reference_reply)(payload["question"]) if "failed_sql" in payload else {"sql": first_sql}
+        return SimpleNamespace(output_text=json.dumps(reply))
+
+    create.side_effect = respond
+    monkeypatch.setattr("bi_analyst.generation.OpenAI", constructor)
+    return create
+
+
 def reference_reply(question):
     if question == BY_ID["R14"].question:
         return {"monthly_trend": {"date_column": "date", "metric": "revenue", "filters": []}}
@@ -184,7 +198,7 @@ def test_outcome_mapping(monkeypatch, tmp_path, case_id, reply, grade, stage, re
     else:
         assert reason in result.reason
     assert bool(result.error) == (stage is not None)
-    assert create.call_count == 1
+    assert create.call_count == (2 if reply.get("sql") == "SELECT missing_column FROM dataset" else 1)
     if stage:
         entry = log.recent()[0]
         assert (entry.stage, entry.error, entry.outcome) == (stage, result.error, "error")
@@ -220,6 +234,59 @@ def test_connected_suite_with_reference_answers(monkeypatch):
     assert len(suite.results) == create.call_count == 27
     assert all(result.passed and result.reason is None for result in suite.results)
     assert summarize(suite)["pass_rate"] == 1.0
+
+
+def test_connected_suite_repairs_all_validation_failures_and_grades_first_attempts(monkeypatch, tmp_path):
+    create = mock_repair_ai(monkeypatch)
+    log = QueryLog(tmp_path / "query_log.sqlite3")
+
+    suite = run_suite(CASES, mode="connected", data_dir=DATA_DIR, settings=MOCK_SETTINGS, log=log)
+
+    summary = summarize(suite)
+    assert suite.repair is True
+    assert len(suite.results) == 27
+    assert create.call_count == 54
+    assert all(result.passed and result.repaired for result in suite.results)
+    assert summary["repaired"] == summary["fixed"] == 27
+    assert summary["passed_without_fix"] == 1
+    assert all(result.first_error and result.first_grade for result in suite.results)
+    assert next(result for result in suite.results if result.case_id == "R13").first_grade == "refused"
+    assert "Automatic fixes  27 tried · 27 passed after the fix" in format_scorecard(suite)
+    assert "Without fixes  1 / 27  (3.7%)" in format_scorecard(suite)
+    entries = log.recent(100)
+    links = log.repair_links([entry.id for entry in entries])
+    assert len(links) == 27
+    assert all(log.get(repair_id).origin == log.get(failed_id).origin == "eval" for failed_id, repair_id in links)
+    assert all(log.get(failed_id).outcome == "error" and log.get(failed_id).stage == "validation"
+               for failed_id, _ in links)
+
+
+def test_connected_suite_can_disable_fixes(monkeypatch):
+    create = mock_repair_ai(monkeypatch)
+
+    suite = run_suite(CASES, mode="connected", data_dir=DATA_DIR, settings=MOCK_SETTINGS, repair=False)
+
+    assert suite.repair is False
+    assert create.call_count == 27
+    assert summarize(suite)["repaired"] == 0
+    assert "Automatic fixes  off" in format_scorecard(suite)
+
+
+def test_a_fix_can_lower_refusal_score_and_scorecard_shows_it(monkeypatch):
+    create = mock_repair_ai(
+        monkeypatch,
+        repair_reply=lambda question: {"sql": "SELECT 1 AS result FROM dataset"},
+        first_sql="SELECT name FROM sqlite_master",
+    )
+
+    suite = run_suite([BY_ID["R13"]], mode="connected", data_dir=DATA_DIR, settings=MOCK_SETTINGS)
+
+    result, = suite.results
+    summary = summarize(suite)
+    assert create.call_count == 2
+    assert result.repaired and result.grade == "wrong" and result.first_grade == "refused"
+    assert summary["passed_without_fix"] > summary["passed"]
+    assert "Without fixes  1 / 1  (100.0%)" in format_scorecard(suite)
 
 
 def test_repeated_suite_detects_inconsistent_case(monkeypatch):
@@ -342,6 +409,31 @@ def test_cli_connected_requires_key(cli, capsys):
     constructor.assert_not_called()
 
 
+def test_cli_no_repair_flag_controls_calls_notice_and_results(cli, monkeypatch, capsys, tmp_path):
+    run, _ = cli
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+
+    create = mock_repair_ai(monkeypatch)
+    assert run("--mode", "connected", "--case", "R03", "--yes") == 0
+    with_repair_output = capsys.readouterr().out
+    assert create.call_count == 2
+    assert "Connected AI will make 1 API calls to example.invalid using mock-model." in with_repair_output
+    assert "Automatic fixes can add up to 1 more calls, one per question that fails the check." in with_repair_output
+
+    create = mock_repair_ai(monkeypatch)
+    assert run("--mode", "connected", "--case", "R03", "--yes", "--no-repair") == 0
+    without_repair_output = capsys.readouterr().out
+    assert create.call_count == 1
+    assert "Connected AI will make 1 API calls to example.invalid using mock-model." in without_repair_output
+    assert "Automatic fixes can add up to" not in without_repair_output
+
+    documents = [json.loads(path.read_bytes()) for path in (tmp_path / "results").glob("*.json")]
+    assert {document["repair"] for document in documents} == {True, False}
+    for document in documents:
+        result, = document["results"]
+        assert {"repaired", "first_error", "first_grade"} <= set(result)
+
+
 def test_cli_noninteractive_connected_requires_yes(cli, monkeypatch, capsys):
     run, constructor = cli
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
@@ -371,18 +463,20 @@ def test_cli_demo_writes_filtered_result_and_full_key_hash(cli, tmp_path):
     document = json.loads(path.read_bytes())
     assert set(document) == {
         "run_id", "mode", "model", "started_at", "finished_at", "cases_file", "cases_sha256",
-        "repeat", "log_ok", "summary", "results",
+        "repeat", "log_ok", "repair", "summary", "results",
     }
     assert Path(document["cases_file"]).resolve() == custom_file
     assert document["cases_sha256"] == hashlib.sha256(content).hexdigest()
     assert re.fullmatch(r"eval-\d{8}-\d{6}-[0-9a-f]{6}", document["run_id"])
     assert document["run_id"] == path.stem
     assert (document["mode"], document["model"], document["repeat"], document["log_ok"]) == ("demo", None, 1, True)
+    assert document["repair"] is False
     assert document["summary"]["passed"] == document["summary"]["attempts"] == 1
     result, = document["results"]
     assert set(result) == {
         "case_id", "attempt", "dataset", "question", "tags", "grade", "reason", "sql", "clarification",
         "error", "stage", "duration_ms", "log_generation_id", "log_run_id",
+        "repaired", "first_error", "first_grade",
     }
     assert (result["case_id"], result["grade"], result["attempt"]) == ("R03", "correct", 1)
     assert result["log_generation_id"] and result["log_run_id"]

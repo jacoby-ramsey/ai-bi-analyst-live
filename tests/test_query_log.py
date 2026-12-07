@@ -285,3 +285,57 @@ def test_feedback_disabled_and_storage_failure_are_silent(tmp_path):
     assert broken.record_feedback(1, "up", "session") is None
     assert broken.feedback_for([1]) == {}
     assert not broken.available
+
+
+def test_repair_links_round_trip_validation_and_clear(tmp_path):
+    log = QueryLog(tmp_path / "log.sqlite3")
+    failed_id = log.record(log_entry(outcome="error", stage="validation", sql="SELECT missing FROM dataset"))
+    repair_id = log.record(log_entry(sql="SELECT 1"), repair_of=failed_id)
+
+    assert log.repair_links([failed_id]) == [(failed_id, repair_id)]
+    assert log.repair_links([repair_id]) == [(failed_id, repair_id)]
+    assert log.repair_links([failed_id, repair_id, failed_id]) == [(failed_id, repair_id)]
+    with pytest.raises(ValueError, match="repair"):
+        log.record(log_entry(event="run", outcome="ok"), repair_of=failed_id)
+    for invalid in (0, -1):
+        with pytest.raises(ValueError, match="repair"):
+            log.record(log_entry(), repair_of=invalid)
+    assert log.count() == 2
+    assert log.clear() == 2
+    assert log.repair_links([failed_id, repair_id]) == []
+
+
+def test_repair_links_prune_with_failed_entry_and_migrate_existing_log(tmp_path):
+    path = tmp_path / "log.sqlite3"
+    log = QueryLog(path, max_events=2)
+    failed_id = log.record(log_entry(outcome="error", stage="validation"))
+    repair_id = log.record(log_entry(), repair_of=failed_id)
+    log.record(log_entry())
+    assert log.repair_links([failed_id, repair_id]) == []
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_repairs")
+        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+    assert log.count() == 2
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='query_repairs'",
+        ).fetchone() == ("query_repairs",)
+        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert [column[1] for column in connection.execute("PRAGMA table_info(query_log)")] == SCHEMA_COLUMNS
+    assert log.to_frame().columns.tolist() == SCHEMA_COLUMNS
+    assert pd.read_csv(BytesIO(log.to_csv_bytes())).columns.tolist() == SCHEMA_COLUMNS
+
+
+def test_repair_links_are_disabled_or_fail_silently(tmp_path):
+    disabled_path = tmp_path / "disabled" / "log.sqlite3"
+    disabled = QueryLog(disabled_path, enabled=False)
+    assert disabled.record(log_entry(), repair_of=1) is None
+    assert disabled.repair_links([1]) == []
+    assert not disabled_path.parent.exists()
+
+    broken_path = tmp_path / "directory.sqlite3"
+    broken_path.mkdir()
+    broken = QueryLog(broken_path)
+    assert broken.repair_links([1]) == []
+    assert not broken.available

@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS query_feedback (
     session_id  TEXT    NOT NULL
 );
 """
+_REPAIR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS query_repairs (
+    repair_id  INTEGER PRIMARY KEY,
+    failed_id  INTEGER NOT NULL
+);
+"""
 _COLUMNS = (
     "id", "created_at", "origin", "event", "session_id", "source_key", "fingerprint", "dataset_name",
     "question", "mode", "model", "outcome", "stage", "sql", "clarification", "monthly_trend", "error",
@@ -166,12 +172,15 @@ class QueryLog:
             if connection.execute("PRAGMA user_version").fetchone()[0] == 0:
                 connection.executescript(_SCHEMA)
             connection.executescript(_FEEDBACK_SCHEMA)
+            connection.executescript(_REPAIR_SCHEMA)
             yield connection
 
-    def record(self, entry: LogEntry) -> int | None:
+    def record(self, entry: LogEntry, *, repair_of: int | None = None) -> int | None:
         if not self.enabled or not self.available:
             return None
         _validate(entry)
+        if repair_of is not None and (entry.event != "generate" or type(repair_of) is not int or repair_of <= 0):
+            raise ValueError("A repair link requires a generate entry and a positive failed entry id.")
         values = asdict(entry)
         values["created_at"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         for column, limit in _TEXT_LIMITS.items():
@@ -181,9 +190,15 @@ class QueryLog:
         try:
             with self._connection() as connection:
                 entry_id = connection.execute(_INSERT, values).lastrowid
+                if repair_of is not None:
+                    connection.execute(
+                        "INSERT INTO query_repairs (repair_id, failed_id) VALUES (?, ?)",
+                        (entry_id, repair_of),
+                    )
                 cutoff = entry_id - self.max_events
                 connection.execute("DELETE FROM query_log WHERE id <= ?", (cutoff,))
                 connection.execute("DELETE FROM query_feedback WHERE run_id <= ?", (cutoff,))
+                connection.execute("DELETE FROM query_repairs WHERE failed_id <= ?", (cutoff,))
             return entry_id
         except (sqlite3.Error, OSError):
             self._mark_unavailable()
@@ -225,6 +240,7 @@ class QueryLog:
         try:
             with self._connection() as connection:
                 connection.execute("DELETE FROM query_feedback")
+                connection.execute("DELETE FROM query_repairs")
                 deleted = connection.execute("DELETE FROM query_log").rowcount
             return deleted
         except (sqlite3.Error, OSError):
@@ -270,3 +286,30 @@ class QueryLog:
         except (sqlite3.Error, OSError):
             self._mark_unavailable()
             return {}
+
+    def repair_links(self, entry_ids: list[int]) -> list[tuple[int, int]]:
+        if not self.enabled or not self.available or not entry_ids:
+            return []
+        links = []
+        seen = set()
+        try:
+            with self._connection() as connection:
+                unique_ids = list(dict.fromkeys(entry_ids))
+                for start in range(0, len(unique_ids), 450):
+                    batch = unique_ids[start:start + 450]
+                    placeholders = ",".join("?" for _ in batch)
+                    rows = connection.execute(
+                        f"SELECT failed_id, repair_id FROM query_repairs "
+                        f"WHERE failed_id IN ({placeholders}) OR repair_id IN ({placeholders}) "
+                        "ORDER BY repair_id",
+                        (*batch, *batch),
+                    ).fetchall()
+                    for row in rows:
+                        link = (row["failed_id"], row["repair_id"])
+                        if link not in seen:
+                            seen.add(link)
+                            links.append(link)
+            return links
+        except (sqlite3.Error, OSError):
+            self._mark_unavailable()
+            return []
