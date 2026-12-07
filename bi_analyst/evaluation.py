@@ -21,7 +21,7 @@ from typing import Literal
 import pandas as pd
 from pandas.api.types import is_bool, is_bool_dtype, is_number, is_numeric_dtype
 
-from .generation import Generation, LLMSettings
+from .generation import Generation, LLMSettings, PriorTurn
 from .investigation import InvestigationContext, TrendFilter, compare, period_totals, price_volume_effects
 from .planning import PlanAttempt, plan_question
 from .query_log import LogEntry, QueryLog
@@ -41,6 +41,7 @@ class Case:
     tags: tuple[str, ...]
     expect: dict
     reference_sql: str | None
+    context: tuple[PriorTurn, ...] = ()
     # Keep the original file identity even when callers select a subset of cases.
     _manifest: tuple[str, str] | None = field(default=None, repr=False, compare=False, kw_only=True)
 
@@ -145,7 +146,22 @@ def load_cases(path: Path, data_dir: Path) -> list[Case]:
             _require(_text(sql), case_id, "reference_sql", "must contain SQL")
         else:
             _require(sql is None, case_id, "reference_sql", "must be null for this expectation")
-        cases.append(Case(case_id, dataset, item["question"], tuple(tags), expect, sql, _manifest=manifest))
+        prior_turns = ()
+        if "context" in item:
+            raw_context = item["context"]
+            _require(isinstance(raw_context, list), case_id, "context", "must be a list")
+            _require(1 <= len(raw_context) <= 3, case_id, "context", "must contain 1 to 3 turns")
+            turns = []
+            for turn_index, turn in enumerate(raw_context):
+                field_name = f"context[{turn_index}]"
+                _require(isinstance(turn, dict), case_id, field_name, "must be an object")
+                _require(_text(turn.get("question")), case_id, f"{field_name}.question", "must be a non-empty string")
+                _require(_text(turn.get("sql")), case_id, f"{field_name}.sql", "must be a non-empty string")
+                turns.append(PriorTurn(turn["question"], turn["sql"]))
+            prior_turns = tuple(turns)
+        cases.append(Case(
+            case_id, dataset, item["question"], tuple(tags), expect, sql, prior_turns, _manifest=manifest,
+        ))
     return cases
 
 
@@ -325,6 +341,7 @@ def _ask(case: Case, source: CsvSqliteSource, settings: LLMSettings | None, *, r
         dataset=source.dataset,
         allow_repair=repair,
         unexpected_errors=True,
+        context=case.context,
     )
     final = plan.final
     attempt = _Attempt(
@@ -485,6 +502,8 @@ def _case_manifest(cases: list[Case]) -> tuple[str, str]:
     for case in cases:
         item = asdict(case)
         del item["_manifest"]
+        if not item["context"]:
+            del item["context"]
         items.append(item)
     content = json.dumps({"version": 1, "cases": items}, sort_keys=True).encode()
     return "<in-memory>", hashlib.sha256(content).hexdigest()

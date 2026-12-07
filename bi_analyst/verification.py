@@ -228,11 +228,14 @@ def verified_suggestions(cases: list[VerifiedCase], limit: int = 4) -> list[str]
     return questions
 
 
-def check_answer(question, frame, cases, confirmed_store, identity, source_key) -> AnswerCheck:
+def check_answer(
+    question, frame, cases, confirmed_store, identity, source_key, *, confirmed_question: str | None = None,
+) -> AnswerCheck:
     case = find_case(question, cases)
     verified, reason = check_verified(case, frame) if case is not None else (False, None)
+    confirmed_key = question if confirmed_question is None else confirmed_question
     confirmed = (
-        confirmed_store.find(question, source_key, identity)
+        confirmed_store.find(confirmed_key, source_key, identity)
         if confirmed_store is not None else None
     )
     confirmed_matches = bool(confirmed and matches_confirmed(confirmed, frame))

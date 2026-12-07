@@ -1,0 +1,247 @@
+{
+  "run_id": "eval-20261207-023701-5ed27f",
+  "mode": "demo",
+  "model": null,
+  "started_at": "2026-12-07T02:37:01.213Z",
+  "finished_at": "2026-12-07T02:37:01.228Z",
+  "cases_file": "evals/followups.json",
+  "cases_sha256": "0f314d9a741dc649d9b91b1c9768c729939c33005b6b78f5e468a10d99a12256",
+  "repeat": 1,
+  "log_ok": true,
+  "repair": false,
+  "summary": {
+    "attempts": 8,
+    "passed": 2,
+    "pass_rate": 0.25,
+    "by_grade": {
+      "correct": 1,
+      "clarified": 1,
+      "refused": 0,
+      "wrong": 1,
+      "over_clarified": 5,
+      "failed": 0
+    },
+    "by_tag": {
+      "follow-up": {
+        "attempts": 8,
+        "passed": 2
+      },
+      "filter": {
+        "attempts": 2,
+        "passed": 0
+      },
+      "metric-switch": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "regroup": {
+        "attempts": 2,
+        "passed": 0
+      },
+      "ranking": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "chain": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "drill-down": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "clarify": {
+        "attempts": 1,
+        "passed": 1
+      },
+      "missing-field": {
+        "attempts": 1,
+        "passed": 1
+      }
+    },
+    "flaky_cases": [],
+    "repaired": 0,
+    "fixed": 0,
+    "passed_without_fix": 2
+  },
+  "results": [
+    {
+      "case_id": "F01",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now only for the West region",
+      "tags": [
+        "follow-up",
+        "filter"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.9291669994127005,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F02",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What about units instead?",
+      "tags": [
+        "follow-up",
+        "metric-switch"
+      ],
+      "grade": "wrong",
+      "reason": "expected 3 rows, got 1",
+      "sql": "SELECT SUM(\"units\") AS \"total_units\"\nFROM dataset;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 1.0909169941442087,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F03",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Show the same thing by month instead",
+      "tags": [
+        "follow-up",
+        "regroup"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, revenue. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.11212499521207064,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F04",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Just the top 2",
+      "tags": [
+        "follow-up",
+        "ranking"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, revenue. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.03462500171735883,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F05",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "Only for the Electronics category",
+      "tags": [
+        "follow-up",
+        "filter"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 1.3203749986132607,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F06",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now show it by month instead",
+      "tags": [
+        "follow-up",
+        "chain",
+        "regroup"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, revenue. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.04154099588049576,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F07",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is total revenue by month where category = 'Electronics'?",
+      "tags": [
+        "follow-up",
+        "drill-down"
+      ],
+      "grade": "correct",
+      "reason": null,
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"revenue\") AS \"total_revenue\"\nFROM dataset\nWHERE strftime('%Y-%m', \"date\") IS NOT NULL AND \"category\" = 'Electronics'\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5392499951994978,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "F08",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "Now only for premium customers",
+      "tags": [
+        "follow-up",
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "Demo mode supports a filter such as “where region = 'West'”, “where revenue > 100”, or “in 2026”. Rephrase the filter explicitly, or use Connected AI for more flexible questions.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.029458999051712453,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    }
+  ]
+}

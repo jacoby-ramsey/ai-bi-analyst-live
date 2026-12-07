@@ -92,6 +92,16 @@ To record a Connected AI baseline, run `python scripts/run_eval.py --mode connec
 3. Write a `reference_sql` query for each table or scalar answer. Use `null` for clarification, refusal, and investigation cases.
 4. When extending the published answer key, add the case to the root `eval_cases.json` and copy it byte-for-byte to `evals/cases.json`. Run the reference checks from the project root, then the full test suite. The baseline tests pin the published case counts and grades. To try a separate answer key, pass its path with `--cases`.
 
+A follow-up case may also have an optional `context` list with one to three earlier turns. Each turn has a non-empty `question` and the hand-checked `sql` that answered it. The evaluator sends those turns with the new question in Connected AI mode, and Demo mode ignores them. For example:
+
+```json
+"context": [
+  {"question": "What is total revenue by category?", "sql": "SELECT \"category\", SUM(\"revenue\") FROM dataset GROUP BY \"category\""}
+]
+```
+
+The eight follow-up cases are in `evals/followups.json`. Run their offline baseline with `python scripts/run_eval.py --mode demo --no-log --cases evals/followups.json`; it scores **2 / 8**.
+
 ```bash
 python -m pytest -q tests/test_evaluation.py -k 'reference_sql_matches_answer_key or investigation_self_check'
 python -m pytest -q

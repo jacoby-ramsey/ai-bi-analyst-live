@@ -21,6 +21,18 @@ from bi_analyst.generation import (
     generate_demo,
     suggested_questions,
 )
+from bi_analyst.followups import (
+    chain_question_key,
+    drill_fields_csv,
+    drill_fields_postgres,
+    drill_literal,
+    drill_question,
+    extend_chain,
+    selection_value,
+    short_question,
+    text_distinct_counts,
+    trail,
+)
 from bi_analyst.investigation import InvestigationContext
 from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
 from bi_analyst.planning import plan_question
@@ -103,7 +115,7 @@ def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
         "generation_log_id", "generated_explanation", "tables_used", "run_log_id", "answer_feedback",
-        "confirmed_saved", "repair_first_error",
+        "confirmed_saved", "repair_first_error", "generation_context", "answer_chart", "drill_value", "drill_field",
     ):
         st.session_state.pop(key, None)
     clear_investigation()
@@ -123,6 +135,19 @@ def log_entry(*, repair_of: int | None = None, **fields) -> int | None:
 
 
 def set_question(question: str) -> None:
+    st.session_state.pop("followup_chain", None)
+    st.session_state.pop("followup_scope", None)
+    st.session_state["question"] = question
+    clear_analysis()
+
+
+def start_fresh() -> None:
+    st.session_state.pop("followup_chain", None)
+    st.session_state.pop("followup_scope", None)
+    clear_analysis()
+
+
+def use_followup_question(question: str) -> None:
     st.session_state["question"] = question
     clear_analysis()
 
@@ -157,11 +182,24 @@ def draw_chart(frame: pd.DataFrame, spec) -> None:
     ]
     base = alt.Chart(plot)
     if spec.kind == "bar":
+        allowed_values = {
+            str(value) for value in frame[category].tolist()
+            if not pd.isna(value) and drill_literal(value) is not None
+        }
+        drill = alt.selection_point(name="drill", fields=[category], on="click")
         chart = base.mark_bar(cornerRadiusEnd=4, size=28).encode(
             x=alt.X(f"{metric}:Q", title=readable(metric).capitalize(), axis=alt.Axis(format="~s")),
             y=alt.Y(f"{category}:N", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelLimit=160)),
             tooltip=tooltips,
-        ).properties(height=max(230, min(len(plot) * 42, 650)))
+            opacity=alt.condition(drill, alt.value(1), alt.value(0.45)),
+        ).add_params(drill).properties(height=max(230, min(len(plot) * 42, 650)))
+
+        def on_chart_select() -> None:
+            selected = selection_value(st.session_state.get("answer_chart"), "drill", category)
+            if selected is not None:
+                display = str(selected)
+                if display in allowed_values:
+                    st.session_state["drill_value"] = display
     else:
         chart = base.mark_line(strokeWidth=3, point=alt.OverlayMarkDef(filled=True, size=60)).encode(
             x=alt.X(f"{category}:O", title=None, sort=plot[category].tolist(), axis=alt.Axis(labelAngle=-35, labelOverlap=True)),
@@ -171,7 +209,53 @@ def draw_chart(frame: pd.DataFrame, spec) -> None:
     chart = chart.configure_view(strokeWidth=0).configure_axis(
         labelFontSize=13, titleFontSize=13, domain=False, ticks=False,
     )
-    st.altair_chart(chart, width="stretch", theme=None)
+    if spec.kind == "bar":
+        st.altair_chart(
+            chart, width="stretch", theme=None, key="answer_chart",
+            on_select=on_chart_select, selection_mode="drill",
+        )
+    else:
+        st.altair_chart(chart, width="stretch", theme=None)
+
+
+def show_drilldown(source, dataset, snapshot, chart, frame: pd.DataFrame) -> None:
+    if chart.kind != "bar":
+        return
+
+    values: dict[str, object] = {}
+    for raw_value in frame[chart.category].tolist():
+        if pd.isna(raw_value) or drill_literal(raw_value) is None:
+            continue
+        values.setdefault(str(raw_value), raw_value)
+    if not values:
+        return
+
+    excluded = {chart.category}
+    if source.key == "csv" and dataset is not None:
+        counts_key = f"drill_text_distinct_counts:{fingerprint}"
+        if counts_key not in st.session_state:
+            st.session_state[counts_key] = text_distinct_counts(source, dataset)
+        fields = drill_fields_csv(source, dataset, st.session_state[counts_key], excluded)
+    elif snapshot is not None:
+        fields = drill_fields_postgres(snapshot, excluded)
+    else:
+        fields = []
+    if not fields:
+        return
+
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        value = st.selectbox(
+            "Drill into", list(values), index=None, key="drill_value",
+            placeholder="Click a bar or pick a value",
+        )
+        field = st.pills("Break down by", fields, key="drill_field", selection_mode="single")
+    if value is not None and field is not None:
+        question = drill_question(chart.metric, field, chart.category, values[value])
+        if question is not None:
+            st.caption(question)
+            st.button(
+                "Use this question", key="drill_use", on_click=use_followup_question, args=(question,),
+            )
 
 
 def draw_kpis(kpis) -> None:
@@ -412,6 +496,13 @@ with st.sidebar:
             st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
         else:
             st.caption("API key found in your environment.")
+    followup_scope = (source.key, fingerprint, mode)
+    if mode == "Demo mode" or (
+        st.session_state.get("followup_scope") is not None
+        and st.session_state.get("followup_scope") != followup_scope
+    ):
+        st.session_state.pop("followup_chain", None)
+        st.session_state.pop("followup_scope", None)
     if is_postgres_source:
         st.markdown('<div class="sidebar-label mode-label">ACTIVE SOURCE</div>', unsafe_allow_html=True)
         if snapshot:
@@ -614,11 +705,22 @@ with st.container(border=True, key="analysis_panel"):
                 with column:
                     st.button(question, key=f"suggestion_{index}", on_click=set_question, args=(question,), width="stretch")
 
+    followup_chain = list(st.session_state.get("followup_chain", []))
+    if mode == "Connected AI" and followup_chain:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.caption("Building on")
+            st.button(
+                short_question(followup_chain[-1].question), icon=":material/close:", key="followup_clear",
+                type="tertiary", help="Start fresh: the next question won't use earlier answers.",
+                on_click=start_fresh,
+            )
     question = st.text_area(
         "What would you like to know?", key="question", height=100,
         placeholder="Which five product categories generated the most revenue?",
         disabled=snapshot is None, on_change=clear_analysis, max_chars=2000,
     )
+    if mode == "Demo mode" and st.session_state.get("query_result") is not None:
+        st.caption('Demo mode answers each question on its own. Switch to Connected AI to ask follow-ups like "now only for the West region".')
     generate_column, help_column = st.columns([1, 3])
     with generate_column:
         generate = st.button("Generate SQL", key="generate", type="primary", width="stretch", disabled=snapshot is None or (mode == "Connected AI" and not settings.api_key))
@@ -632,12 +734,14 @@ with st.container(border=True, key="analysis_panel"):
     if generate and snapshot is not None:
         clear_analysis()
         settings_for_plan = None if mode == "Demo mode" else replace(settings, model=model)
+        generation_context = list(st.session_state.get("followup_chain", [])) if mode == "Connected AI" else []
         with st.spinner("Preparing your SQL preview…"):
             repair_status = st.empty()
             plan = plan_question(
                 question, source, snapshot,
                 settings=settings_for_plan,
                 dataset=dataset,
+                context=generation_context,
                 on_repair=lambda: repair_status.caption(
                     "The first draft didn't pass the check. Asking the AI to fix it…",
                 ),
@@ -647,6 +751,8 @@ with st.container(border=True, key="analysis_panel"):
         generated = final.generation
         if plan.repaired:
             st.session_state["repair_first_error"] = plan.first.error
+        if generated is not None and generated.sql:
+            st.session_state["generation_context"] = generation_context
         if final.error is not None:
             st.session_state["analysis_error"] = final.error
         elif generated is not None and generated.sql:
@@ -743,6 +849,12 @@ with st.container(border=True, key="analysis_panel"):
                 event="run", outcome="ok", sql=sql, row_count=len(result.frame), truncated=result.truncated,
                 duration_ms=result.elapsed_ms, generation_id=generation_id,
             )
+            if mode == "Connected AI":
+                st.session_state["followup_chain"] = extend_chain(
+                    st.session_state.get("generation_context", []), question, sql,
+                )
+                st.session_state["followup_scope"] = (source.key, fingerprint, mode)
+            st.rerun()
     if plan_placeholder is not None:
         with plan_placeholder:
             if st.session_state.get("query_result") is not None:
@@ -767,19 +879,36 @@ with st.container(border=True, key="analysis_panel"):
                 if mode == "Demo mode":
                     st.caption("Generated with demo rules")
                 elif st.session_state.get("repair_first_error"):
-                    st.caption(f"Generated with {model} · Schema, question and one automatic fix")
+                    generation_context = st.session_state.get("generation_context", [])
+                    if generation_context:
+                        earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                        st.caption(f"Generated with {model} · Schema, question, {earlier} and one automatic fix")
+                    else:
+                        st.caption(f"Generated with {model} · Schema, question and one automatic fix")
                 else:
-                    st.caption(f"Generated with {model} · Schema and question only")
+                    generation_context = st.session_state.get("generation_context", [])
+                    if generation_context:
+                        earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                        st.caption(f"Generated with {model} · Schema, question and {earlier}")
+                    else:
+                        st.caption(f"Generated with {model} · Schema and question only")
 
 result = st.session_state.get("query_result")
 if result is not None:
     context = st.session_state.get("investigation_context")
     question_text = st.session_state.get("question", "").strip()
+    generation_context = list(st.session_state.get("generation_context", []))
+    confirmed_question = chain_question_key(generation_context, question_text)
     identity = answer_identity(source, dataset, snapshot)
-    check = check_answer(question_text, result.frame, applicable, confirmed, identity, source.key)
+    check = check_answer(
+        question_text, result.frame, applicable, confirmed, identity, source.key,
+        confirmed_question=confirmed_question,
+    )
     heading("THE ANSWER", "Results", "The answer first, with how it was found underneath.", "results")
     with st.container(border=True, key="results_panel"):
         st.subheader(question_text, anchor=False)
+        if generation_context:
+            st.caption(trail([*(turn.question for turn in generation_context), question_text]))
         with st.container(horizontal=True, vertical_alignment="center"):
             st.badge("Read-only", icon=":material/lock:", color="green")
             if mode == "Demo mode":
@@ -828,6 +957,7 @@ if result is not None:
             with chart_tab:
                 st.markdown(f"**{readable(chart.metric).capitalize()} by {readable(chart.category)}**")
                 draw_chart(result.frame, chart)
+                show_drilldown(source, dataset, snapshot, chart, result.frame)
             with table_tab:
                 st.dataframe(result.frame, hide_index=True, width="stretch")
         else:
@@ -867,7 +997,7 @@ if result is not None:
                 st.caption("Results over 500 rows can't be saved as a confirmed answer.")
             elif confirmed.available and st.button("Save as confirmed answer", key="save_confirmed"):
                 saved = confirmed.save(
-                    question_text, source.key, identity,
+                    confirmed_question, source.key, identity,
                     st.session_state.get("generated_sql", ""), result.frame,
                 )
                 if saved is not None:
@@ -886,6 +1016,11 @@ if result is not None:
             st.rerun()
 
         with st.expander("How this was answered", expanded=False):
+            if generation_context:
+                st.markdown("**Follow-up to**")
+                for turn in generation_context:
+                    st.caption(turn.question)
+                st.caption("The AI also received the earlier questions and their SQL, no data rows.")
             st.markdown("**Steps**")
             explanation = st.session_state.get("generated_explanation") or ()
             if explanation:
@@ -918,9 +1053,17 @@ if result is not None:
             if mode == "Demo mode":
                 generated_by = "Demo rules (no API calls)"
             elif st.session_state.get("repair_first_error"):
-                generated_by = f"{model} · only the question, schema and one automatic fix were sent"
+                if generation_context:
+                    earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                    generated_by = f"{model} · only the question, schema, {earlier} with their SQL and one automatic fix were sent"
+                else:
+                    generated_by = f"{model} · only the question, schema and one automatic fix were sent"
             else:
-                generated_by = f"{model} · only the question and schema were sent"
+                if generation_context:
+                    earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                    generated_by = f"{model} · only the question, schema and {earlier} with their SQL were sent"
+                else:
+                    generated_by = f"{model} · only the question and schema were sent"
             st.caption(generated_by)
             st.code(st.session_state.get("generated_sql", ""), language="sql")
             st.caption(

@@ -58,3 +58,13 @@ Run the tests marked `postgres`:
 
 - Numeric monthly trend plans without a revenue or units role, such as profit, now produce a plain monthly SQL query. The date and numeric metric checks remain required, while revenue and units trends retain their `MonthlyTrend` metadata and investigation behavior.
 - Coverage includes X05 answer-key grading, invalid date and metric errors, R14 investigation grading, and a Connected AI AppTest that confirms the investigation button is absent. The AppTest uses a mocked AI reply; no real API call is made. The full suite passed with 370 passed and 19 skipped, and the Demo evaluation remained 18 / 27.
+
+## Follow-ups and drill-down
+
+- Added the unchanged hand-checked follow-up cases from `docs/specs/followups.json` as `evals/followups.json`. The evaluation loader accepts optional one-to-three-turn contexts and passes them to planning; empty contexts are omitted from in-memory manifest input so the prior hash stays the same.
+- Successful query runs rerender after storing the result and follow-up chain. This makes the newly available **Building on** chip and the Demo-mode standalone-answer note appear in the same interaction. This also makes the latest answer trail visible immediately.
+- Drill-down uses the chart's category values as selectable options, caches CSV text distinct counts per dataset fingerprint, and creates a complete question without generating or running it. In Streamlit 1.68, the chart selection event is read from the keyed `VegaLiteState.selection` mapping; the callback uses the spec's `selection_value` helper.
+- No existing tests or assertions were changed; coverage was added for generation/planning context, helper behavior, AppTest follow-up and drill-down flows, and evaluation validation and scoring. Tests mock AI requests; no real AI calls were made.
+- Step 3 completed with 402 passed and 19 skipped; Step 4 with 405 passed and 19 skipped; Step 5 with 413 passed and 19 skipped. The main Demo evaluation remains 18 / 27, and the follow-up Demo evaluation is 2 / 8.
+- The final browser check could not run: Playwright is installed, but its Chromium binaries are absent from this container. The equivalent Demo interaction is covered by the passing `test_demo_drilldown_runs_without_a_followup_chip` AppTest.
+- Updated `FOLLOWUP_INSTRUCTIONS` to clarify that a new grouping replaces the earlier grouping unless the question explicitly asks to keep both. No tests were changed.

@@ -4,6 +4,7 @@ import re
 import sys
 import tempfile
 from collections import Counter
+from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,8 +15,10 @@ import pytest
 from test_app import start_app
 from test_app_query_log import generate_and_run_monthly, open_query_log
 
-from bi_analyst.evaluation import EvalConfigError, format_scorecard, grade_frame, load_cases, run_suite, summarize, write_results
-from bi_analyst.generation import LLMSettings
+from bi_analyst.evaluation import (
+    EvalConfigError, _case_manifest, format_scorecard, grade_frame, load_cases, run_suite, summarize, write_results,
+)
+from bi_analyst.generation import LLMSettings, PriorTurn
 from bi_analyst.query_log import QueryLog
 from bi_analyst.sources import CsvSqliteSource
 
@@ -25,6 +28,8 @@ CASES_FILE = ROOT / "evals" / "cases.json"
 DATA_DIR = ROOT / "sample_data"
 CASES = load_cases(CASES_FILE, DATA_DIR)
 BY_ID = {case.id: case for case in CASES}
+FOLLOWUPS_FILE = ROOT / "evals" / "followups.json"
+FOLLOWUP_CASES = load_cases(FOLLOWUPS_FILE, DATA_DIR)
 
 
 def test_answer_key_matches_original_and_has_unique_ids():
@@ -43,6 +48,98 @@ def test_reference_sql_matches_answer_key(case, tmp_path):
     result = source.run(case.reference_sql, dataset.dataset_id)
 
     assert grade_frame(result.frame, case.expect) == (True, None)
+
+
+def test_followup_answer_key_context_and_reference_sql_run(tmp_path):
+    assert len(FOLLOWUP_CASES) == 8
+    assert FOLLOWUP_CASES[0].context == (PriorTurn(
+        "What is total revenue by category?",
+        'SELECT "category", SUM("revenue") AS revenue FROM dataset GROUP BY "category"',
+    ),)
+    assert len(FOLLOWUP_CASES[5].context) == 2
+    sources = {}
+    for case in FOLLOWUP_CASES:
+        if case.dataset not in sources:
+            sources[case.dataset] = CsvSqliteSource(tmp_path / f"{case.dataset}.sqlite3")
+            sources[case.dataset].import_csv((DATA_DIR / case.dataset).read_bytes(), case.dataset)
+        source = sources[case.dataset]
+        dataset_id = source.dataset.dataset_id
+        for turn in case.context:
+            source.validate(turn.sql, dataset_id)
+            source.run(turn.sql, dataset_id)
+        if case.reference_sql is not None:
+            source.validate(case.reference_sql, dataset_id)
+            result = source.run(case.reference_sql, dataset_id)
+            if case.expect["type"] == "table":
+                assert grade_frame(result.frame, case.expect) == (True, None)
+
+
+@pytest.mark.parametrize("context", [
+    {},
+    [{"question": "q", "sql": "SELECT 1"}] * 4,
+    [{"question": "q"}],
+    [{"question": "  ", "sql": "SELECT 1"}],
+])
+def test_invalid_followup_context_identifies_case(context, tmp_path):
+    document = json.loads(FOLLOWUPS_FILE.read_bytes())
+    document["cases"][0]["context"] = context
+    path = tmp_path / "invalid_followups.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(EvalConfigError) as error:
+        load_cases(path, DATA_DIR)
+
+    assert "F01" in str(error.value)
+    assert "context" in str(error.value)
+
+
+def test_connected_followup_cases_receive_their_previous_context(monkeypatch):
+    constructor = MagicMock()
+    create = constructor.return_value.__enter__.return_value.responses.create
+    case_by_question = {case.question: case for case in FOLLOWUP_CASES}
+
+    def respond(**request):
+        payload = json.loads(request["input"])
+        case = case_by_question[payload["question"]]
+        reply = {"sql": case.reference_sql} if case.reference_sql else {"clarification": "Which field?"}
+        return SimpleNamespace(output_text=json.dumps(reply))
+
+    create.side_effect = respond
+    monkeypatch.setattr("bi_analyst.generation.OpenAI", constructor)
+
+    suite = run_suite(
+        FOLLOWUP_CASES, mode="connected", data_dir=DATA_DIR, settings=MOCK_SETTINGS,
+    )
+
+    assert len(suite.results) == create.call_count == 8
+    assert all(result.passed for result in suite.results)
+    assert {result.case_id: result.grade for result in suite.results}["F08"] == "clarified"
+    for call, case in zip(create.call_args_list, FOLLOWUP_CASES):
+        payload = json.loads(call.kwargs["input"])
+        assert payload["previous"] == [asdict(turn) for turn in case.context]
+
+
+def test_followup_demo_baseline_is_two_of_eight():
+    suite = run_suite(FOLLOWUP_CASES, mode="demo", data_dir=DATA_DIR)
+    grades = {result.case_id: result.grade for result in suite.results}
+
+    assert summarize(suite)["passed"] == 2
+    assert grades["F07"] == "correct"
+    assert grades["F08"] == "clarified"
+
+
+def test_empty_context_keeps_the_legacy_in_memory_manifest_hash():
+    cases = [replace(case, _manifest=None) for case in CASES]
+    _, actual = _case_manifest(cases)
+    legacy_items = []
+    for case in cases:
+        item = asdict(case)
+        item.pop("_manifest")
+        item.pop("context")
+        legacy_items.append(item)
+    legacy_content = json.dumps({"version": 1, "cases": legacy_items}, sort_keys=True).encode()
+
+    assert actual == hashlib.sha256(legacy_content).hexdigest()
 
 
 @pytest.mark.parametrize(("case_id", "field", "replacement"), [

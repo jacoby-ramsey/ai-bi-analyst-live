@@ -70,6 +70,19 @@ Use **Helpful** or **Not right** under an answer to record feedback in the query
 
 Confirmed answers are stored in `data/confirmed_answers.json` by default. Set `BI_CONFIRMED_ANSWERS_PATH` to choose another file. To add a verified CSV question, add a table or scalar case with `reference_sql` to `evals/cases.json` as part of the evaluation process. For the Postgres demo, add a case with `reference_sql` to `evals/verified_postgres.json`.
 
+## Follow-ups and drill-down
+
+In **Connected AI**, the **Building on** chip shows which answer the next question will build on. Click its **×** button to start fresh. The AI receives up to the three most recent earlier questions and the SQL you reviewed and ran for them; it never receives the result rows. Follow-ups need Connected AI because Demo mode answers each question on its own.
+
+For a bar chart in either mode, select a category (or click its bar) and choose a breakdown such as month, region, or product. **Use this question** fills in a complete question for you to review, generate, and run. Drill-down does not run a query by itself.
+
+The hand-checked follow-up cases can be evaluated with Connected AI, or compared with the offline Demo baseline of **2 / 8**:
+
+```bash
+python scripts/run_eval.py --mode connected --cases evals/followups.json
+python scripts/run_eval.py --mode demo --no-log --cases evals/followups.json
+```
+
 ## Evaluation
 
 Run the offline evaluation suite with:
