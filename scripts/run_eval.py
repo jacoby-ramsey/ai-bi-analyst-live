@@ -25,6 +25,7 @@ from bi_analyst.evaluation import (
     write_results,
 )
 from bi_analyst.generation import LLMSettings
+from bi_analyst.metrics import MetricCatalogError, catalog_path_from_environment, load_catalog
 from bi_analyst.query_log import QueryLog
 
 
@@ -40,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cases", type=Path, default=default_dir / "cases.json", metavar="PATH")
     parser.add_argument("--output", type=Path, default=default_dir / "results", metavar="DIR")
     parser.add_argument("--no-log", action="store_true", help="Skip the app's query log")
+    parser.add_argument("--no-metrics", action="store_true", help="Run without the metrics catalog")
     parser.add_argument(
         "--no-repair", action="store_true",
         help="Turn off the automatic fix (one extra AI call for SQL that fails the check)",
@@ -100,6 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         if not cases:
             raise EvalConfigError("No cases match the filters.")
 
+        if args.no_metrics:
+            metric_catalog = None
+        else:
+            try:
+                metric_catalog = load_catalog(catalog_path_from_environment())
+            except MetricCatalogError as exc:
+                raise EvalConfigError(str(exc)) from exc
+
         modes = ("demo", "connected") if args.mode == "both" else (args.mode,)
         settings = LLMSettings.from_environment()
         if "connected" in modes:
@@ -115,11 +125,16 @@ def main(argv: list[str] | None = None) -> int:
             log = QueryLog.from_environment(os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3")))
 
         rates = {}
+        printed_metrics_off = False
         for mode in modes:
             suite = run_suite(cases, mode=mode, data_dir=data_dir, settings=settings, log=log,
-                              repeat=args.repeat, progress=_progress, repair=not args.no_repair)
+                              repeat=args.repeat, progress=_progress, repair=not args.no_repair,
+                              metric_catalog=metric_catalog)
             path = args.output / f"{suite.run_id}.json"
             write_results(suite, path)
+            if args.no_metrics and not printed_metrics_off:
+                print("Metrics catalog: off")
+                printed_metrics_off = True
             print(format_scorecard(suite, results_path=path))
             summary = summarize(suite)
             rates[mode] = summary["passed"] / summary["attempts"]

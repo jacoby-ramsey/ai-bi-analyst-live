@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "metrics": [
+    {
+      "id": "profit",
+      "name": "Profit",
+      "description": "Money left after costs: total revenue minus total cost.",
+      "synonyms": ["profit", "net profit", "gross profit", "earnings"],
+      "alias": "total_profit",
+      "unit": "number",
+      "variants": [
+        {"requires": ["profit"], "sql": "SUM({profit})", "formula": "total profit"},
+        {"requires": ["revenue", "cost"], "sql": "SUM({revenue}) - SUM({cost})", "formula": "total revenue minus total cost"}
+      ]
+    },
+    {
+      "id": "profit_margin",
+      "name": "Profit margin",
+      "description": "Profit as a percentage of revenue, from the totals of each group (not an average of row margins).",
+      "synonyms": ["profit margin", "margin", "gross margin", "margin percentage", "profit percentage"],
+      "alias": "profit_margin_pct",
+      "unit": "percent",
+      "variants": [
+        {"requires": ["profit", "revenue"], "sql": "ROUND(SUM({profit}) * 100.0 / NULLIF(SUM({revenue}), 0), 2)", "formula": "total profit ÷ total revenue × 100"},
+        {"requires": ["revenue", "cost"], "sql": "ROUND((SUM({revenue}) - SUM({cost})) * 100.0 / NULLIF(SUM({revenue}), 0), 2)", "formula": "(total revenue − total cost) ÷ total revenue × 100"}
+      ]
+    },
+    {
+      "id": "average_price",
+      "name": "Average selling price",
+      "description": "Revenue per unit sold, from the totals of each group (not an average of listed prices).",
+      "synonyms": ["average selling price", "average price", "average unit price", "avg price", "price per unit", "asp"],
+      "alias": "average_price",
+      "unit": "number",
+      "variants": [
+        {"requires": ["revenue", "units"], "sql": "ROUND(SUM({revenue}) * 1.0 / NULLIF(SUM({units}), 0), 2)", "formula": "total revenue ÷ total units"}
+      ]
+    },
+    {
+      "id": "average_discount",
+      "name": "Average discount",
+      "description": "How far revenue fell below list price, as a percentage of list-price value.",
+      "synonyms": ["average discount", "avg discount", "discount rate", "discount percentage"],
+      "alias": "average_discount_pct",
+      "unit": "percent",
+      "variants": [
+        {"requires": ["revenue", "units", "list_price"], "sql": "ROUND((1 - SUM({revenue}) * 1.0 / NULLIF(SUM({units} * {list_price}), 0)) * 100, 2)", "formula": "(1 − total revenue ÷ total of units × list price) × 100"}
+      ]
+    },
+    {
+      "id": "average_order_value",
+      "name": "Average order value",
+      "description": "Revenue per distinct order.",
+      "synonyms": ["average order value", "aov", "average order size", "order value"],
+      "alias": "average_order_value",
+      "unit": "number",
+      "variants": [
+        {"requires": ["revenue", "order_id"], "sql": "ROUND(SUM({revenue}) * 1.0 / NULLIF(COUNT(DISTINCT {order_id}), 0), 2)", "formula": "total revenue ÷ number of distinct orders"}
+      ]
+    },
+    {
+      "id": "inventory_value",
+      "name": "Inventory value",
+      "description": "What the stock on hand cost: stock times unit cost.",
+      "synonyms": ["inventory value", "stock value", "value of inventory", "value of stock", "inventory worth"],
+      "alias": "inventory_value",
+      "unit": "number",
+      "variants": [
+        {"requires": ["stock", "unit_cost"], "sql": "SUM({stock} * {unit_cost})", "formula": "total of stock × unit cost"}
+      ]
+    }
+  ]
+}

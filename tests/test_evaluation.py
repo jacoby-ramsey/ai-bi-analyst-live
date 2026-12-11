@@ -315,14 +315,14 @@ def test_demo_suite_grades_all_cases_in_file_order():
     assert "expected 12,400, got 32,600" in by_id["R09"].reason
     assert by_id["R11"].grade == "clarified"
     assert by_id["R13"].grade == "refused"
-    assert by_id["I02"].grade == "over_clarified"
+    assert by_id["I02"].grade == "correct"
     assert Counter(result.grade for result in suite.results) == {
-        "correct": 13, "clarified": 4, "refused": 1, "wrong": 2, "over_clarified": 7,
+        "correct": 16, "clarified": 4, "refused": 1, "wrong": 1, "over_clarified": 5,
     }
     summary = summarize(suite)
     assert summary["by_grade"]["failed"] == 0
     assert summary["by_tag"]["trend"] == {"attempts": 3, "passed": 2}
-    assert (summary["passed"], summary["attempts"], summary["pass_rate"]) == (18, 27, 0.6667)
+    assert (summary["passed"], summary["attempts"], summary["pass_rate"]) == (21, 27, 0.7778)
 
 
 def test_connected_suite_with_reference_answers(monkeypatch):
@@ -580,7 +580,7 @@ def test_cli_demo_writes_filtered_result_and_full_key_hash(cli, tmp_path):
     constructor.assert_not_called()
 
 
-@pytest.mark.parametrize("threshold", ["1.0", "0.66669"])
+@pytest.mark.parametrize("threshold", ["1.0", "0.77779"])
 def test_cli_fails_below_min_score_even_if_report_rounds_up(cli, threshold):
     run, constructor = cli
     assert run("--mode", "demo", "--min-score", threshold, "--no-log") == 1
