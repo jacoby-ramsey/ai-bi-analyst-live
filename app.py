@@ -150,16 +150,52 @@ def clear_analysis() -> None:
     clear_investigation()
 
 
+def redact_user_api_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    key = st.session_state.get("user_api_key", "").strip()
+    return value.replace(key, "[redacted]") if key else value
+
+
+def connected_ai_controls(default_settings: LLMSettings) -> tuple[str, LLMSettings]:
+    model = st.text_input("Model", value=default_settings.model, key="model", on_change=clear_analysis)
+    provider = st.radio(
+        "Provider", ["OpenAI", "U-M GPT Toolkit"], key="user_api_provider", on_change=clear_analysis,
+    )
+    typed_key = st.text_input(
+        "API key", type="password", key="user_api_key", on_change=clear_analysis,
+    )
+    st.caption("Your key is used only for this session and never stored. Use a key with a spending limit.")
+
+    key = typed_key.strip()
+    if key:
+        provider_url = (
+            "https://api.toolkit.umgpt.umich.edu/v1"
+            if provider == "U-M GPT Toolkit"
+            else "https://api.openai.com/v1"
+        )
+        base_url = os.getenv("LLM_BASE_URL", "").strip() or provider_url
+        effective_settings = replace(default_settings, api_key=key, base_url=base_url.rstrip("/"))
+        st.caption("Using the key you entered.")
+    else:
+        effective_settings = default_settings
+        if default_settings.api_key:
+            st.caption("API key found in your environment.")
+        else:
+            st.warning("Enter an API key above to use Connected AI.")
+    return model, effective_settings
+
+
 def log_entry(*, repair_of: int | None = None, **fields) -> int | None:
     return query_log.record(LogEntry(
         session_id=st.session_state["log_session_id"],
         source_key=source.key,
         fingerprint=fingerprint,
-        dataset_name=dataset.filename if dataset else source.label,
+        dataset_name=redact_user_api_key(dataset.filename if dataset else source.label),
         mode="demo" if mode == "Demo mode" else "connected",
-        model=None if mode == "Demo mode" else model,
-        question=question,
-        **fields,
+        model=None if mode == "Demo mode" else redact_user_api_key(model),
+        question=redact_user_api_key(question) or "",
+        **{name: redact_user_api_key(value) if isinstance(value, str) else value for name, value in fields.items()},
     ), repair_of=repair_of)
 
 
@@ -478,6 +514,7 @@ if st.session_state.get("active_source_fingerprint") != active_source_fingerprin
     clear_analysis()
     st.session_state["active_source_fingerprint"] = active_source_fingerprint
 
+effective_settings = settings
 with st.sidebar:
     st.markdown(
         '<div class="brand"><span class="brand-symbol"><i></i><i></i><i></i></span>'
@@ -504,27 +541,19 @@ with st.sidebar:
             label_visibility="collapsed", disabled=True,
         )
         st.caption("Database connections use Connected AI.")
-        model = st.text_input("Model", value=settings.model, key="model", on_change=clear_analysis)
+        model, effective_settings = connected_ai_controls(settings)
         st.caption(
             "Only your question and the database schema (table and column names, types, comments and relationships) "
             "go to the AI provider. Data rows stay in your database."
         )
-        if not settings.api_key:
-            st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
-        else:
-            st.caption("API key found in your environment.")
     else:
         mode = st.radio("Generation mode", ["Demo mode", "Connected AI"], key="mode", label_visibility="collapsed", on_change=clear_analysis)
     if not is_postgres_source and mode == "Demo mode":
         st.caption("Rules-based examples. No API calls. Try totals, averages, rankings, and monthly trends.")
         model = settings.model
     elif not is_postgres_source:
-        model = st.text_input("Model", value=settings.model, key="model", on_change=clear_analysis)
+        model, effective_settings = connected_ai_controls(settings)
         st.caption("Only your question and column schema go to the AI provider. Data rows stay local.")
-        if not settings.api_key:
-            st.warning("Add UMICH_OPENAI_API_KEY or OPENAI_API_KEY to .env, then restart the app.")
-        else:
-            st.caption("API key found in your environment.")
     followup_scope = (source.key, fingerprint, mode)
     if mode == "Demo mode" or (
         st.session_state.get("followup_scope") is not None
@@ -556,6 +585,7 @@ with st.sidebar:
         '<div class="sidebar-note"><span>BUILT FOR A CLEARER PICTURE</span>'
         '<p>A question. A query.<br>An answer you can inspect.</p></div>', unsafe_allow_html=True,
     )
+settings = effective_settings
 
 st.markdown(
     '<div class="workspace-topline" id="workspace"><span>WORKSPACE <b>/</b> ANALYSIS</span>'
@@ -805,26 +835,29 @@ with st.container(border=True, key="analysis_panel"):
                 on_repair=lambda: repair_status.caption(
                     "The first draft didn't pass the check. Asking the AI to fix it…",
                 ),
+                unexpected_errors=mode == "Connected AI",
             )
             repair_status.empty()
         final = plan.final
         generated = final.generation
         if plan.repaired:
-            st.session_state["repair_first_error"] = plan.first.error
+            st.session_state["repair_first_error"] = redact_user_api_key(plan.first.error)
         if generated is not None and generated.sql:
             st.session_state["generation_context"] = generation_context
         if final.error is not None:
-            st.session_state["analysis_error"] = final.error
+            st.session_state["analysis_error"] = redact_user_api_key(final.error)
         elif generated is not None and generated.sql:
-            st.session_state["generated_sql"] = generated.sql
+            st.session_state["generated_sql"] = redact_user_api_key(generated.sql)
             st.session_state["generated_trend"] = generated.monthly_trend
-            st.session_state["generated_explanation"] = generated.explanation
+            st.session_state["generated_explanation"] = tuple(
+                redact_user_api_key(step) for step in generated.explanation
+            )
             st.session_state["generated_metrics"] = generated.metrics
             st.session_state["generation_metrics_sent"] = plan.metrics_sent
             st.session_state["tables_used"] = final.tables
             st.session_state["query_signature"] = signature
         elif generated is not None:
-            st.session_state["clarification"] = generated.clarification
+            st.session_state["clarification"] = redact_user_api_key(generated.clarification)
 
         first_log_id = None
         final_log_id = None
@@ -832,14 +865,15 @@ with st.container(border=True, key="analysis_panel"):
             attempt_generation = attempt.generation
             if attempt.error is not None:
                 entry_id = log_entry(
-                    event="generate", outcome="error", stage=attempt.stage, error=attempt.error,
-                    sql=attempt_generation.sql if attempt_generation is not None else None,
+                    event="generate", outcome="error", stage=attempt.stage,
+                    error=redact_user_api_key(attempt.error),
+                    sql=redact_user_api_key(attempt_generation.sql) if attempt_generation is not None else None,
                     duration_ms=attempt.duration_ms,
                     repair_of=first_log_id if index == 1 else None,
                 )
             elif attempt_generation is not None and attempt_generation.sql:
                 entry_id = log_entry(
-                    event="generate", outcome="sql", sql=attempt_generation.sql,
+                    event="generate", outcome="sql", sql=redact_user_api_key(attempt_generation.sql),
                     monthly_trend=attempt_generation.monthly_trend is not None,
                     duration_ms=attempt.duration_ms,
                     repair_of=first_log_id if index == 1 else None,
@@ -847,7 +881,8 @@ with st.container(border=True, key="analysis_panel"):
             else:
                 entry_id = log_entry(
                     event="generate", outcome="clarification",
-                    clarification=attempt_generation.clarification if attempt_generation is not None else None,
+                    clarification=redact_user_api_key(attempt_generation.clarification)
+                    if attempt_generation is not None else None,
                     duration_ms=attempt.duration_ms,
                     repair_of=first_log_id if index == 1 else None,
                 )
