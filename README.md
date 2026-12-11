@@ -63,6 +63,10 @@ Successful fixes are marked **Fixed automatically** with a note in the review pa
 
 The optional local query log records questions, generated SQL, outcomes, timings, and answer feedback in a separate SQLite file. It does not store API keys or result rows. Disable it with `BI_QUERY_LOG=off`; set `BI_QUERY_LOG_PATH` to choose its location.
 
+## Multiple browser sessions
+
+For a multi-user deployment, set `BI_PER_SESSION_DATA=on` in `.env`. Each browser session gets its own CSV database and confirmed-answer file under `data/sessions/` (or a `sessions/` folder beside a custom `BI_DATABASE_PATH`). Session databases and confirmed-answer files older than 24 hours are removed when the app starts. Leave the setting unset to keep the shared `BI_DATABASE_PATH` behavior.
+
 ## Verified answers and feedback
 
 The green **Verified** badge means the displayed result matches a hand-checked answer. A mismatch warning gives the first difference so you can inspect the steps and SQL. Suggestions show verified questions for the sample CSVs and the Postgres demo; other CSVs keep the automatic suggestions.

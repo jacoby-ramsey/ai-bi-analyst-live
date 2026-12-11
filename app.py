@@ -139,6 +139,33 @@ def _safe_postgres_timeout(value: str) -> float:
     return timeout if 1 <= timeout <= 30 else 5.0
 
 
+def cleanup_session_files(directory: Path) -> None:
+    """Remove session stores older than 24 hours."""
+    directory.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - 24 * 60 * 60
+    try:
+        for database in directory.glob("*.sqlite3"):
+            try:
+                if database.stat().st_mtime >= cutoff:
+                    continue
+                database.unlink()
+                for suffix in ("-wal", "-shm"):
+                    database.with_name(database.name + suffix).unlink(missing_ok=True)
+                confirmed = directory / f"{database.stem}_confirmed.json"
+                confirmed.unlink(missing_ok=True)
+            except OSError:
+                continue
+        for confirmed in directory.glob("*_confirmed.json"):
+            try:
+                if confirmed.stat().st_mtime < cutoff:
+                    confirmed.unlink(missing_ok=True)
+            except OSError:
+                continue
+    except OSError:
+        # Keep the app usable if it cannot enumerate stale session files.
+        return
+
+
 def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
@@ -429,14 +456,31 @@ def show_query_log(log: QueryLog) -> None:
 
 apply_styles()
 settings = LLMSettings.from_environment()
-database_path = os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3"))
+st.session_state.setdefault("log_session_id", uuid.uuid4().hex)
+per_session_data = os.getenv("BI_PER_SESSION_DATA", "").strip().lower() == "on"
+shared_database_path = os.getenv("BI_DATABASE_PATH", str(ROOT / "data" / "analyst.sqlite3"))
+session_directory = None
+session_confirmed_path = None
+if per_session_data:
+    session_directory = Path(shared_database_path).expanduser().parent / "sessions"
+    session_database_path = session_directory / f"{st.session_state['log_session_id']}.sqlite3"
+    session_confirmed_path = session_directory / f"{st.session_state['log_session_id']}_confirmed.json"
+    cleanup_session_files(session_directory)
+    database_path = session_database_path
+else:
+    database_path = shared_database_path
 try:
+    # Keep this source session-local; it must not be put in st.cache_resource.
     csv_source = CsvSqliteSource(database_path)
 except SourceError as exc:
     st.error(str(exc))
     st.stop()
 query_log = QueryLog.from_environment(database_path)
-confirmed = ConfirmedAnswers.from_environment(database_path)
+confirmed = (
+    ConfirmedAnswers(session_confirmed_path)
+    if session_confirmed_path is not None
+    else ConfirmedAnswers.from_environment(database_path)
+)
 cases_path = ROOT / "evals" / "cases.json"
 postgres_cases_path = ROOT / "evals" / "verified_postgres.json"
 try:
@@ -452,7 +496,6 @@ except Exception:
     verified_cases = []
     verified_case_files_key = None
     verified_cases_load_failed = True
-st.session_state.setdefault("log_session_id", uuid.uuid4().hex)
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("upload_epoch", 0)
 st.session_state.setdefault("mode", "Demo mode")
