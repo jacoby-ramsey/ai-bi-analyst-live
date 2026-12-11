@@ -1,6 +1,6 @@
 # AI BI Analyst
 
-**[Live demo](https://your-app.onrender.com)** · Demo mode works without a key. For Connected AI, paste your own OpenAI or U-M key in the sidebar. The free host sleeps when idle, so the first load can take up to a minute
+**[Live demo](https://ai-bi-analyst-live.onrender.com/)** · Demo mode works without a key. For Connected AI, paste your own OpenAI or U-M key in the sidebar. The free host sleeps when idle, so the first load can take up to a minute
 
 AI BI Analyst turns CSVs and optional PostgreSQL data into answers to business questions. Ask in plain English and review the plan and SQL before running it. Results appear in an answer-first card with a chart and table; expand **How this was answered** to inspect the steps, tables used, and SQL, or download the displayed rows as CSV.
 
