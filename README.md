@@ -23,9 +23,9 @@ Open the local URL printed by Streamlit, keep **Demo mode** selected, and click 
 
 ## Connected AI
 
-To generate SQL with OpenAI, copy `.env.example` to `.env` and set `OPENAI_API_KEY` there. Restart the app, select **Connected AI**, and enter a question. Never commit `.env` or share its contents.
+To generate SQL with OpenAI, select **Connected AI**, choose **OpenAI** under **Provider**, and enter your API key in the sidebar. Use a key with a spending limit. The key stays in the current app session and is never stored. You can still configure `OPENAI_API_KEY` in `.env`; the app uses that key when the sidebar field is empty. Never commit `.env` or share its contents.
 
-The U-M GPT Toolkit is an alternative: set `UMICH_OPENAI_API_KEY` instead. If both keys are configured, the app uses the U-M key. Connected AI receives the question and schema, not data rows or previews. For a CSV metric question, it also receives the matching fixed metric definitions.
+For the U-M GPT Toolkit, choose **U-M GPT Toolkit** under **Provider** before entering your key. You can also configure `UMICH_OPENAI_API_KEY` in `.env`; when both environment keys are set, the app uses the U-M key. `LLM_BASE_URL` overrides the provider's default endpoint. Connected AI receives the question and schema, not data rows or previews. For a CSV metric question, it also receives the matching fixed metric definitions.
 
 ## Optional: connect PostgreSQL
 
@@ -126,5 +126,5 @@ Tests mock AI requests. The optional real-Postgres integration tests are marked 
 ## Troubleshooting
 
 - **Could not connect to Postgres:** Start Docker Desktop and run `docker compose up -d`.
-- **Connected AI is greyed out:** Add `OPENAI_API_KEY` or `UMICH_OPENAI_API_KEY` to `.env` and restart the app.
+- **Connected AI is greyed out:** Enter an API key in the sidebar, or add `OPENAI_API_KEY` or `UMICH_OPENAI_API_KEY` to `.env` and restart the app.
 - **A port is already in use:** Run `python -m streamlit run app.py --server.port 8502`.

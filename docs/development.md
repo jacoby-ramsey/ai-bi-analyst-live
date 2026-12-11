@@ -79,3 +79,10 @@ Run the tests marked `postgres`:
 - Full `pytest -q` results after steps 1–5 were 436, 446, 450, 458, and 462 passed, with 19 Postgres integration tests skipped on each run. The §8.4 Demo runs returned 21 / 27 and 18 / 27 for the main cases, 8 / 8 and 2 / 8 for the metric cases, and 2 / 8 for follow-ups.
 - The requested browser flow was attempted against a local Demo app using a temporary database with dotenv loading disabled. Playwright could not launch because its Chromium executable is not installed. The equivalent Metrics tab, answer-card badge/definition, and missing-fields flows passed in `tests/test_app_metrics.py`.
 - All AI behavior in tests is mocked; no real AI API calls were made. The repository `.env` file was not inspected or printed.
+
+## Connected AI session API keys
+
+- Added OpenAI and U-M GPT Toolkit provider selection and a password API key field to both Connected AI sidebar paths. A typed key is stripped and used for the current Streamlit session; an empty field preserves the existing `.env` settings, and `LLM_BASE_URL` overrides the selected provider endpoint.
+- Key and provider changes clear the current analysis. Typed keys are redacted from generated text, errors, captions, and query log fields; Demo mode and `LLMSettings.from_environment()` are unchanged.
+- Added seven AppTest cases covering both provider URLs for generation and repair, key privacy across page text and local files, clearing analysis on key/provider changes, environment key fallback, custom base URL override, and Demo mode without a key. All mocked AI calls; no real API calls were made.
+- Full `.venv/bin/python -m pytest -q` passed with 469 passed and 19 skipped. The skipped tests are the existing PostgreSQL integration tests that require a configured test database.
