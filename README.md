@@ -25,7 +25,7 @@ Open the local URL printed by Streamlit, keep **Demo mode** selected, and click 
 
 To generate SQL with OpenAI, copy `.env.example` to `.env` and set `OPENAI_API_KEY` there. Restart the app, select **Connected AI**, and enter a question. Never commit `.env` or share its contents.
 
-The U-M GPT Toolkit is an alternative: set `UMICH_OPENAI_API_KEY` instead. If both keys are configured, the app uses the U-M key. Connected AI receives the question and schema, not data rows or previews.
+The U-M GPT Toolkit is an alternative: set `UMICH_OPENAI_API_KEY` instead. If both keys are configured, the app uses the U-M key. Connected AI receives the question and schema, not data rows or previews. For a CSV metric question, it also receives the matching fixed metric definitions.
 
 ## Optional: connect PostgreSQL
 
@@ -51,7 +51,7 @@ For a database you provide, configure a dedicated read-only user. The app refuse
 
 Generated SQL is shown for review and runs only after you click **Run Query**. PostgreSQL queries use a read-only transaction and timeout; an `EXPLAIN` plan check rejects access outside the configured schema, writes, and row locks. Only one `SELECT` or `WITH … SELECT` statement is allowed.
 
-Connected AI receives the question and schema metadata (table and column names, types, comments, and relationships). It does not receive data rows, previews, or query results. Connection passwords are not displayed in the app.
+Connected AI receives the question and schema metadata (table and column names, types, comments, and relationships), plus matching fixed metric definitions for CSV metric questions. It does not receive data rows, previews, or query results. Connection passwords are not displayed in the app.
 
 ## Automatic fix
 
@@ -92,9 +92,22 @@ Run the offline evaluation suite with:
 python scripts/run_eval.py --mode demo --no-log
 ```
 
-Demo evaluation makes no AI calls and writes a JSON report under `evals/results/`. The current baseline scores **18 / 27**; this score measures the limited demo planner, not Connected AI.
+Demo evaluation makes no AI calls and writes a JSON report under `evals/results/`. With the metrics catalog, the main answer key scores **21 / 27**; use `--no-metrics` to reproduce the **18 / 27** baseline without catalog definitions.
 
 With Connected AI (gpt-4.1), the app scored 27 / 27 on the main questions and 8 / 8 on the follow-up questions (December 2026).
+
+## Metrics catalog
+
+The catalog gives a named business metric one fixed definition every time it is asked for. Connected AI and Demo use matching definitions, and the answer card shows the formula the AI reported using. The six starter metrics are Profit, Profit margin, Average selling price, Average discount, Average order value, and Inventory value.
+
+Edit the read-only catalog in the repository root at `metrics.json`. Set `BI_METRICS_PATH` to use another catalog file. In this version, catalog metrics apply to CSV data; PostgreSQL behavior is unchanged.
+
+The hand-checked metric questions score **8 / 8** in Demo with the catalog and **2 / 8** without it:
+
+```bash
+python scripts/run_eval.py --mode demo --no-log --cases evals/metrics.json
+python scripts/run_eval.py --mode demo --no-log --cases evals/metrics.json --no-metrics
+```
 
 ## Running tests
 

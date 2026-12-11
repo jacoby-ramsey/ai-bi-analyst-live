@@ -35,6 +35,17 @@ from bi_analyst.followups import (
 )
 from bi_analyst.investigation import InvestigationContext
 from bi_analyst.investigation_view import clear_investigation, investigation_button, show_investigation
+from bi_analyst.metrics import (
+    MetricCatalog,
+    MetricCatalogError,
+    MissingMetric,
+    ResolvedMetric,
+    catalog_path_from_environment,
+    join_and,
+    load_catalog,
+    resolve_all,
+    resolve_ids,
+)
 from bi_analyst.planning import plan_question
 from bi_analyst.presentation import build_kpis, choose_chart, readable, takeaway
 from bi_analyst.query_log import LogEntry, QueryLog
@@ -54,7 +65,6 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 st.set_page_config(page_title="AI BI Analyst · Your analysis workspace", page_icon="◈", layout="wide")
 
-
 @st.cache_resource(show_spinner=False)
 def _postgres_source(url: str, schema: str, label: str, timeout: str) -> PostgresSource:
     return PostgresSource(url, schema, label=label or None, timeout_seconds=timeout)
@@ -67,6 +77,24 @@ def _cached_verified_cases(cases_mtime_ns: int, postgres_mtime_ns: int):
         ROOT / "evals" / "verified_postgres.json",
         ROOT / "sample_data",
     )
+
+
+@st.cache_data(show_spinner=False)
+def _cached_metric_catalog(path: str, modified_ns: int) -> MetricCatalog:
+    return load_catalog(path)
+
+
+metric_catalog_path = catalog_path_from_environment()
+try:
+    metric_catalog_mtime_ns = metric_catalog_path.stat().st_mtime_ns
+except OSError:
+    metric_catalog_mtime_ns = -1
+try:
+    metric_catalog = _cached_metric_catalog(str(metric_catalog_path), metric_catalog_mtime_ns)
+    metric_catalog_error = None
+except MetricCatalogError as exc:
+    metric_catalog = None
+    metric_catalog_error = str(exc)
 
 
 class _UnavailablePostgresSource:
@@ -114,6 +142,7 @@ def _safe_postgres_timeout(value: str) -> float:
 def clear_analysis() -> None:
     for key in (
         "generated_sql", "generated_trend", "query_result", "clarification", "analysis_error", "query_signature",
+        "generated_metrics", "generation_metrics_sent",
         "generation_log_id", "generated_explanation", "tables_used", "run_log_id", "answer_feedback",
         "confirmed_saved", "repair_first_error", "generation_context", "answer_chart", "drill_value", "drill_field",
     ):
@@ -669,7 +698,7 @@ else:
                 st.metric("Fields", len(dataset.columns))
             with stats[2]:
                 st.metric("Numeric fields", sum(c.numeric for c in dataset.columns))
-            preview_tab, fields_tab = st.tabs(["Data preview", "Available fields"])
+            preview_tab, fields_tab, metrics_tab = st.tabs(["Data preview", "Available fields", "Metrics"])
             with preview_tab:
                 try:
                     st.dataframe(source.preview("main.dataset"), hide_index=True, width="stretch")
@@ -682,6 +711,36 @@ else:
                     for c in dataset.columns
                 ]), hide_index=True, width="stretch")
                 st.caption('Queries use the table "dataset" and the SQL field names above. Dates are stored as ISO text.')
+            with metrics_tab:
+                if metric_catalog is None:
+                    st.warning(
+                        f"The metrics catalog couldn't be loaded: {metric_catalog_error} "
+                        "Questions are answered without it."
+                    )
+                else:
+                    resolved_metrics = resolve_all(metric_catalog, (column.name for column in dataset.columns))
+                    metric_rows = []
+                    for definition, resolution in zip(metric_catalog.metrics, resolved_metrics):
+                        if isinstance(resolution, MissingMetric):
+                            needed = resolution.missing
+                            if definition.id == "inventory_value" and "stock" in needed:
+                                needed = definition.variants[0].requires
+                            status = "Needs: " + ", ".join(needed)
+                            formula = definition.variants[0].formula
+                        else:
+                            status = "Available"
+                            formula = resolution.formula
+                        metric_rows.append({
+                            "Metric": definition.name,
+                            "Status": status,
+                            "Formula": formula,
+                            "Also called": ", ".join(definition.synonyms),
+                        })
+                    st.dataframe(pd.DataFrame(metric_rows), hide_index=True, width="stretch")
+                    st.caption(
+                        f"Fixed definitions from {metric_catalog.path}. "
+                        "Connected AI and Demo rules use them whenever a question names one."
+                    )
         else:
             st.markdown(
                 '<div class="empty-dataset"><span>▤</span><div><strong>A little data goes a long way.</strong>'
@@ -742,6 +801,7 @@ with st.container(border=True, key="analysis_panel"):
                 settings=settings_for_plan,
                 dataset=dataset,
                 context=generation_context,
+                metric_catalog=metric_catalog,
                 on_repair=lambda: repair_status.caption(
                     "The first draft didn't pass the check. Asking the AI to fix it…",
                 ),
@@ -759,6 +819,8 @@ with st.container(border=True, key="analysis_panel"):
             st.session_state["generated_sql"] = generated.sql
             st.session_state["generated_trend"] = generated.monthly_trend
             st.session_state["generated_explanation"] = generated.explanation
+            st.session_state["generated_metrics"] = generated.metrics
+            st.session_state["generation_metrics_sent"] = plan.metrics_sent
             st.session_state["tables_used"] = final.tables
             st.session_state["query_signature"] = signature
         elif generated is not None:
@@ -878,6 +940,18 @@ with st.container(border=True, key="analysis_panel"):
                 st.code(sql, language="sql")
                 if mode == "Demo mode":
                     st.caption("Generated with demo rules")
+                elif st.session_state.get("generation_metrics_sent"):
+                    sent_count = len(st.session_state["generation_metrics_sent"])
+                    definitions = "1 metric definition" if sent_count == 1 else f"{sent_count} metric definitions"
+                    parts = ["Schema", "question"]
+                    generation_context = st.session_state.get("generation_context", [])
+                    if generation_context:
+                        earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                        parts.append(earlier)
+                    parts.append(definitions)
+                    if st.session_state.get("repair_first_error"):
+                        parts.append("one automatic fix")
+                    st.caption(f"Generated with {model} · {join_and(parts)}")
                 elif st.session_state.get("repair_first_error"):
                     generation_context = st.session_state.get("generation_context", [])
                     if generation_context:
@@ -892,6 +966,16 @@ with st.container(border=True, key="analysis_panel"):
                         st.caption(f"Generated with {model} · Schema, question and {earlier}")
                     else:
                         st.caption(f"Generated with {model} · Schema and question only")
+                review_metric_definitions = (
+                    resolve_ids(
+                        metric_catalog, (column.name for column in dataset.columns),
+                        st.session_state.get("generated_metrics", ()),
+                    )
+                    if metric_catalog is not None and dataset is not None else []
+                )
+                if review_metric_definitions:
+                    names = [metric.name for metric in review_metric_definitions]
+                    st.caption(f"Uses the catalog definition of {join_and(names)}")
 
 result = st.session_state.get("query_result")
 if result is not None:
@@ -900,6 +984,13 @@ if result is not None:
     generation_context = list(st.session_state.get("generation_context", []))
     confirmed_question = chain_question_key(generation_context, question_text)
     identity = answer_identity(source, dataset, snapshot)
+    answer_metric_definitions = (
+        resolve_ids(
+            metric_catalog, (column.name for column in dataset.columns),
+            st.session_state.get("generated_metrics", ()),
+        )
+        if metric_catalog is not None and dataset is not None else []
+    )
     check = check_answer(
         question_text, result.frame, applicable, confirmed, identity, source.key,
         confirmed_question=confirmed_question,
@@ -917,6 +1008,11 @@ if result is not None:
                 st.badge(f"AI · {model}", icon=":material/auto_awesome:", color="blue")
             if source.key == "csv":
                 st.badge(f"CSV · {dataset.filename}", color="gray")
+                for metric_definition in answer_metric_definitions:
+                    st.badge(
+                        f"Metric · {metric_definition.name}",
+                        icon=":material/function:", color="violet",
+                    )
             else:
                 st.badge(f"PostgreSQL · {snapshot.default_schema}", color="gray")
             if result.truncated:
@@ -1027,6 +1123,13 @@ if result is not None:
                 st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(explanation, start=1)))
             else:
                 st.caption("No plain-English steps were provided for this query.")
+            if answer_metric_definitions:
+                st.markdown("**Metric definitions**")
+                for metric_definition in answer_metric_definitions:
+                    st.caption(f"{metric_definition.name}: {metric_definition.formula}. {metric_definition.description}")
+                st.caption(
+                    f"From the metrics catalog ({metric_catalog.path}). The same definition is used every time."
+                )
             checked_against = []
             if check.verified_case is not None:
                 status = " ✓" if check.verified else ": doesn't match"
@@ -1052,6 +1155,17 @@ if result is not None:
             st.markdown("**Generated by**")
             if mode == "Demo mode":
                 generated_by = "Demo rules (no API calls)"
+            elif st.session_state.get("generation_metrics_sent"):
+                sent_count = len(st.session_state["generation_metrics_sent"])
+                definitions = "1 metric definition" if sent_count == 1 else f"{sent_count} metric definitions"
+                parts = ["the question", "schema"]
+                if generation_context:
+                    earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"
+                    parts.append(f"{earlier} with their SQL")
+                parts.append(definitions)
+                if st.session_state.get("repair_first_error"):
+                    parts.append("one automatic fix")
+                generated_by = f"{model} · only {join_and(parts)} were sent"
             elif st.session_state.get("repair_first_error"):
                 if generation_context:
                     earlier = "1 earlier question" if len(generation_context) == 1 else f"{len(generation_context)} earlier questions"

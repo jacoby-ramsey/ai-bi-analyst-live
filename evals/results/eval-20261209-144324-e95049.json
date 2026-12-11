@@ -1,0 +1,235 @@
+{
+  "run_id": "eval-20261209-144324-e95049",
+  "mode": "demo",
+  "model": null,
+  "started_at": "2026-12-09T14:43:24.862Z",
+  "finished_at": "2026-12-09T14:43:24.878Z",
+  "cases_file": "evals/metrics.json",
+  "cases_sha256": "7ebc6f16c4c07a83a3dac1ed406d1680ff15e38ea720e307a48af574fd599ca4",
+  "repeat": 1,
+  "log_ok": true,
+  "repair": false,
+  "summary": {
+    "attempts": 8,
+    "passed": 2,
+    "pass_rate": 0.25,
+    "by_grade": {
+      "correct": 0,
+      "clarified": 2,
+      "refused": 0,
+      "wrong": 3,
+      "over_clarified": 3,
+      "failed": 0
+    },
+    "by_tag": {
+      "metric": {
+        "attempts": 8,
+        "passed": 2
+      },
+      "grouping": {
+        "attempts": 4,
+        "passed": 0
+      },
+      "trend": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "aggregate": {
+        "attempts": 1,
+        "passed": 0
+      },
+      "clarify": {
+        "attempts": 2,
+        "passed": 2
+      },
+      "missing-field": {
+        "attempts": 2,
+        "passed": 2
+      }
+    },
+    "flaky_cases": [],
+    "repaired": 0,
+    "fixed": 0,
+    "passed_without_fix": 2
+  },
+  "results": [
+    {
+      "case_id": "M01",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the profit margin by sales channel?",
+      "tags": [
+        "metric",
+        "grouping"
+      ],
+      "grade": "wrong",
+      "reason": "values don't match for Retail store: expected 40.71, got 42,761.15",
+      "sql": "SELECT \"sales_channel\",\n       SUM(\"profit\") AS \"total_profit\"\nFROM dataset\nGROUP BY \"sales_channel\"\nORDER BY \"total_profit\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 3.4713750064838678,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M02",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the average selling price by category?",
+      "tags": [
+        "metric",
+        "grouping"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, list_price, discount_pct, unit_price, revenue, unit_cost, cost, profit. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.16458300524391234,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M03",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is the average price by region?",
+      "tags": [
+        "metric",
+        "grouping"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, revenue. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.04745900514535606,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M04",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "How did profit margin change by month?",
+      "tags": [
+        "metric",
+        "trend"
+      ],
+      "grade": "wrong",
+      "reason": "values don't match for 2026-01: expected 39.87, got 22,728.8",
+      "sql": "SELECT strftime('%Y-%m', \"date\") AS month,\n       SUM(\"profit\") AS \"total_profit\"\nFROM dataset\nGROUP BY strftime('%Y-%m', \"date\")\nORDER BY month ASC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5913749919272959,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M05",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the average discount by sales channel?",
+      "tags": [
+        "metric",
+        "grouping"
+      ],
+      "grade": "wrong",
+      "reason": "values don't match for Business sales: expected 1.79, got 3,019.456944444444",
+      "sql": "SELECT \"sales_channel\",\n       AVG(\"revenue\") AS \"average_revenue\"\nFROM dataset\nGROUP BY \"sales_channel\"\nORDER BY \"average_revenue\" DESC;",
+      "clarification": null,
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.5605409969575703,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M06",
+      "attempt": 1,
+      "dataset": "inventory.csv",
+      "question": "What is the total inventory value?",
+      "tags": [
+        "metric",
+        "aggregate"
+      ],
+      "grade": "over_clarified",
+      "reason": "asked for clarification when an answer was expected",
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: stock, unit_cost. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.43787501635961235,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M07",
+      "attempt": 1,
+      "dataset": "retail_sales.csv",
+      "question": "What is the profit margin by category?",
+      "tags": [
+        "metric",
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "This dataset has no profit or margin field. Profit needs revenue and cost, or a supplied profit column. Upload those fields or ask about revenue instead.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.010957999620586634,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    },
+    {
+      "case_id": "M08",
+      "attempt": 1,
+      "dataset": "retail_sales_extended.csv",
+      "question": "What is the average order value?",
+      "tags": [
+        "metric",
+        "clarify",
+        "missing-field"
+      ],
+      "grade": "clarified",
+      "reason": null,
+      "sql": null,
+      "clarification": "Which numeric field should I analyze? Available numeric fields: units, list_price, discount_pct, unit_price, revenue, unit_cost, cost, profit. Name the metric in your question; Demo mode does not infer business formulas.",
+      "error": null,
+      "stage": null,
+      "duration_ms": 0.08800000068731606,
+      "log_generation_id": null,
+      "log_run_id": null,
+      "repaired": false,
+      "first_error": null,
+      "first_grade": null
+    }
+  ]
+}

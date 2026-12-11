@@ -23,6 +23,7 @@ from pandas.api.types import is_bool, is_bool_dtype, is_number, is_numeric_dtype
 
 from .generation import Generation, LLMSettings, PriorTurn
 from .investigation import InvestigationContext, TrendFilter, compare, period_totals, price_volume_effects
+from .metrics import MetricCatalog, MetricCatalogError, load_catalog
 from .planning import PlanAttempt, plan_question
 from .query_log import LogEntry, QueryLog
 from .sources import CsvSqliteSource, SourceError
@@ -331,7 +332,10 @@ class _Attempt:
     first: PlanAttempt | None = None
 
 
-def _ask(case: Case, source: CsvSqliteSource, settings: LLMSettings | None, *, repair: bool = True) -> _Attempt:
+def _ask(
+    case: Case, source: CsvSqliteSource, settings: LLMSettings | None, *, repair: bool = True,
+    metric_catalog: MetricCatalog | None = None,
+) -> _Attempt:
     fingerprint = source.dataset.dataset_id
     plan = plan_question(
         case.question,
@@ -342,6 +346,7 @@ def _ask(case: Case, source: CsvSqliteSource, settings: LLMSettings | None, *, r
         allow_repair=repair,
         unexpected_errors=True,
         context=case.context,
+        metric_catalog=metric_catalog,
     )
     final = plan.final
     attempt = _Attempt(
@@ -511,7 +516,8 @@ def _case_manifest(cases: list[Case]) -> tuple[str, str]:
 
 def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSettings | None = None,
               log: QueryLog | None = None, repeat: int = 1,
-              progress: Callable[[CaseResult], None] | None = None, repair: bool = True) -> SuiteResult:
+              progress: Callable[[CaseResult], None] | None = None, repair: bool = True,
+              metric_catalog: MetricCatalog | None | Literal["default"] = "default") -> SuiteResult:
     if mode not in ("demo", "connected"):
         raise EvalConfigError("Mode must be demo or connected.")
     if type(repeat) is not int or not 1 <= repeat <= 10:
@@ -522,6 +528,12 @@ def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSett
         settings = None
     elif settings is None or not settings.api_key.strip():
         raise EvalConfigError(KEY_REQUIRED)
+
+    if metric_catalog == "default":
+        try:
+            metric_catalog = load_catalog()
+        except MetricCatalogError as exc:
+            raise EvalConfigError(str(exc)) from exc
 
     started = datetime.now(UTC)
     run_id = f"eval-{started:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
@@ -545,7 +557,7 @@ def run_suite(cases: list[Case], *, mode: str, data_dir: Path, settings: LLMSett
         for case in cases:
             source = sources[case.dataset]
             for number in range(1, repeat + 1):
-                attempt = _ask(case, source, settings, repair=repair)
+                attempt = _ask(case, source, settings, repair=repair, metric_catalog=metric_catalog)
                 generation_id, run_entry_id = _record_attempt(log, run_id, mode, model, case, source, attempt)
                 try:
                     grade, reason = _grade_attempt(case, source, attempt)

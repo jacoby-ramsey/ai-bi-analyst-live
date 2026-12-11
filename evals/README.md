@@ -39,9 +39,16 @@ python scripts/run_eval.py --mode connected
 
 Each mode writes a JSON file in `evals/results/` containing the answer-key hash, grades, reasons, generated SQL, timings, and log entry IDs. Each generation and primary query also appears in the app's **Query log** with an **(eval)** marker. Use `--output DIR` for another report directory or `--no-log` to skip the query log.
 
+The metrics answer key is `evals/metrics.json`. Its eight cases use the `metric` tag, and the Demo run scores **8 / 8** with the catalog. Add `--no-metrics` to run without the catalog; it scores **2 / 8**. This switch also works with the main cases, where Demo scores **18 / 27** without the catalog and **21 / 27** with it.
+
+```bash
+python scripts/run_eval.py --mode demo --no-log --cases evals/metrics.json
+python scripts/run_eval.py --mode demo --no-log --cases evals/metrics.json --no-metrics
+```
+
 ## Demo baseline
 
-The December 3, 2026 run in Detroit passed **18 of 27 questions (66.7%)**. R09 used total January revenue across categories (32,600) for an Electronics question (12,400). X03 returned East's total profit (49,950.15) for a profit-margin question (40.32%). Seven other answerable questions received a request for clarification. [Baseline results](results/eval-20261204-014652-2e6996.json)
+The December 3, 2026 no-catalog baseline in Detroit passed **18 of 27 questions (66.7%)**. With the catalog, the current score is **21 / 27**. R09 still uses total January revenue across categories (32,600) for an Electronics question (12,400); the catalog fixes X03's profit-margin calculation and the answerable inventory-value and average-discount questions. [Original baseline results](results/eval-20261204-014652-2e6996.json)
 
 <details>
 <summary>Full Demo scorecard</summary>
